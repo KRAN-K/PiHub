@@ -1,0 +1,350 @@
+// Pi Hub gateway: runs on the Pi. Serves the web app and bridges WebSockets to SSH and VNC.
+import express from 'express';
+import { createServer } from 'node:http';
+import net from 'node:net';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { Client as SSHClient } from 'ssh2';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT || 8787);
+const BIND = process.env.BIND || '127.0.0.1'; // put a tunnel / reverse proxy in front for 2pct.app
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
+const TOKEN_TTL_MS = 30 * 24 * 3600 * 1000;
+
+fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+
+// ---------- config + crypto ----------
+const scryptHash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
+
+function loadConfig() {
+  if (fs.existsSync(CONFIG_FILE)) return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+  const password = process.env.PIHUB_PASSWORD || crypto.randomBytes(9).toString('base64url');
+  const salt = crypto.randomBytes(16).toString('hex');
+  const cfg = {
+    salt,
+    passwordHash: scryptHash(password, salt),
+    secret: crypto.randomBytes(32).toString('hex'),
+    hosts: [
+      { id: 'local', name: 'This Pi', host: '127.0.0.1', sshPort: 22, vncPort: 5900, username: 'pi', authType: 'prompt' },
+    ],
+    services: [],
+  };
+  saveConfig(cfg);
+  if (!process.env.PIHUB_PASSWORD) {
+    console.log('\n=== First run ===\nGenerated login password (shown once): ' + password + '\n');
+  }
+  return cfg;
+}
+function saveConfig(c) {
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(c, null, 2), { mode: 0o600 });
+}
+const cfg = loadConfig();
+
+const encKey = crypto.scryptSync(cfg.secret, 'pihub-enc', 32);
+function encrypt(text) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', encKey, iv);
+  const ct = Buffer.concat([c.update(text, 'utf8'), c.final()]);
+  return [iv, c.getAuthTag(), ct].map((b) => b.toString('base64')).join('.');
+}
+function decrypt(blob) {
+  const [iv, tag, ct] = blob.split('.').map((s) => Buffer.from(s, 'base64'));
+  const d = crypto.createDecipheriv('aes-256-gcm', encKey, iv);
+  d.setAuthTag(tag);
+  return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
+}
+
+// ---------- tokens ----------
+function makeToken() {
+  const payload = Buffer.from(JSON.stringify({ exp: Date.now() + TOKEN_TTL_MS })).toString('base64url');
+  const sig = crypto.createHmac('sha256', cfg.secret).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+function verifyToken(token) {
+  if (!token || typeof token !== 'string') return false;
+  const [payload, sig] = token.split('.');
+  if (!payload || !sig) return false;
+  const good = crypto.createHmac('sha256', cfg.secret).update(payload).digest('base64url');
+  const a = Buffer.from(sig), b = Buffer.from(good);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  try { return JSON.parse(Buffer.from(payload, 'base64url').toString()).exp > Date.now(); } catch { return false; }
+}
+
+// ---------- login throttle ----------
+const fails = new Map(); // ip -> {count, until}
+function throttled(ip) {
+  const f = fails.get(ip);
+  return f && f.until > Date.now();
+}
+function recordFail(ip) {
+  const f = fails.get(ip) || { count: 0, until: 0 };
+  f.count += 1;
+  if (f.count >= 5) { f.until = Date.now() + Math.min(15 * 60_000, 2 ** (f.count - 4) * 15_000); }
+  fails.set(ip, f);
+}
+
+// ---------- http ----------
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', true);
+app.use(express.json({ limit: '64kb' }));
+
+app.use((req, res, next) => {
+  // Bearer-token API (no cookies), so permissive CORS is safe and lets the extension call it.
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self' chrome-extension:");
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+
+app.post('/api/login', (req, res) => {
+  const ip = req.ip;
+  if (throttled(ip)) return res.status(429).json({ error: 'Too many attempts, try later' });
+  const pw = String(req.body?.password ?? '');
+  const ok = crypto.timingSafeEqual(
+    Buffer.from(scryptHash(pw, cfg.salt), 'hex'),
+    Buffer.from(cfg.passwordHash, 'hex'),
+  );
+  if (!ok) { recordFail(ip); return res.status(401).json({ error: 'Wrong password' }); }
+  fails.delete(ip);
+  res.json({ token: makeToken() });
+});
+
+const auth = (req, res, next) => {
+  const h = req.headers.authorization || '';
+  if (verifyToken(h.startsWith('Bearer ') ? h.slice(7) : '')) return next();
+  res.status(401).json({ error: 'Unauthorized' });
+};
+
+const publicHost = (h) => ({ ...h, secret: undefined, hasSecret: !!h.secret });
+const slug = () => crypto.randomBytes(5).toString('hex');
+
+app.get('/api/hosts', auth, (_req, res) => res.json(cfg.hosts.map(publicHost)));
+
+app.post('/api/hosts', auth, (req, res) => {
+  const b = req.body || {};
+  const host = String(b.host || '').trim();
+  if (!host || /[\s/]/.test(host)) return res.status(400).json({ error: 'Invalid host' });
+  const existing = cfg.hosts.find((h) => h.id === b.id);
+  const rec = existing || { id: slug() };
+  Object.assign(rec, {
+    name: String(b.name || host).slice(0, 60),
+    host,
+    sshPort: Number(b.sshPort) || 22,
+    vncPort: Number(b.vncPort) || 5900,
+    username: String(b.username || '').slice(0, 64),
+    authType: ['password', 'key', 'prompt'].includes(b.authType) ? b.authType : 'prompt',
+  });
+  if (rec.authType === 'prompt') delete rec.secret;
+  else if (b.secret) rec.secret = encrypt(String(b.secret)); // blank keeps the old secret
+  if (!existing) cfg.hosts.push(rec);
+  saveConfig(cfg);
+  res.json(publicHost(rec));
+});
+
+app.delete('/api/hosts/:id', auth, (req, res) => {
+  cfg.hosts = cfg.hosts.filter((h) => h.id !== req.params.id);
+  saveConfig(cfg);
+  res.sendStatus(204);
+});
+
+app.get('/api/services', auth, (_req, res) => res.json(cfg.services));
+
+app.post('/api/services', auth, (req, res) => {
+  const b = req.body || {};
+  let url;
+  try { url = new URL(String(b.url)); } catch { return res.status(400).json({ error: 'Invalid URL' }); }
+  if (!['http:', 'https:'].includes(url.protocol)) return res.status(400).json({ error: 'http(s) only' });
+  const existing = cfg.services.find((s) => s.id === b.id);
+  const rec = existing || { id: slug() };
+  Object.assign(rec, { name: String(b.name || url.host).slice(0, 60), url: url.href });
+  if (!existing) cfg.services.push(rec);
+  saveConfig(cfg);
+  res.json(rec);
+});
+
+app.delete('/api/services/:id', auth, (req, res) => {
+  cfg.services = cfg.services.filter((s) => s.id !== req.params.id);
+  saveConfig(cfg);
+  res.sendStatus(204);
+});
+
+
+// ---------- SFTP ----------
+const sftpSessions = new Map(); // id -> {conn, sftp, hostId, timer}
+const SFTP_IDLE_MS = 10 * 60_000;
+function touch(s, id) {
+  clearTimeout(s.timer);
+  s.timer = setTimeout(() => closeSftp(id), SFTP_IDLE_MS);
+}
+function closeSftp(id) {
+  const s = sftpSessions.get(id);
+  if (!s) return;
+  clearTimeout(s.timer);
+  try { s.conn.end(); } catch {}
+  sftpSessions.delete(id);
+}
+const sftpAuth = (req, res, next) => {
+  const s = sftpSessions.get(req.params.sid);
+  if (!s) return res.status(404).json({ error: 'SFTP session expired' });
+  touch(s, req.params.sid);
+  req.sftp = s.sftp;
+  next();
+};
+const cb = (res, okFn) => (err, v) => (err ? res.status(400).json({ error: err.message }) : okFn ? okFn(v) : res.sendStatus(204));
+const rpath = (p) => String(p || '.');
+
+app.post('/api/sftp/open', auth, (req, res) => {
+  const b = req.body || {};
+  const host = cfg.hosts.find((h) => h.id === b.hostId);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  const opts = { host: host.host, port: host.sshPort, username: b.username || host.username, readyTimeout: 15000, keepaliveInterval: 20000 };
+  try {
+    if (host.authType === 'prompt') { if (b.privateKey) opts.privateKey = b.privateKey; else opts.password = b.password; }
+    else if (host.authType === 'key') opts.privateKey = decrypt(host.secret);
+    else opts.password = decrypt(host.secret);
+  } catch { return res.status(500).json({ error: 'Could not decrypt saved credentials' }); }
+  const conn = new SSHClient();
+  let done = false;
+  const fail = (m) => { if (!done) { done = true; try { conn.end(); } catch {} res.status(400).json({ error: m }); } };
+  conn.on('error', (e) => fail(e.message));
+  conn.on('ready', () => conn.sftp((err, sftp) => {
+    if (err) return fail(err.message);
+    done = true;
+    const id = crypto.randomBytes(12).toString('hex');
+    const s = { conn, sftp, hostId: host.id };
+    sftpSessions.set(id, s);
+    touch(s, id);
+    conn.on('close', () => sftpSessions.delete(id));
+    sftp.realpath('.', (e, home) => res.json({ sid: id, home: e ? '/' : home }));
+  }));
+  try { conn.connect(opts); } catch (e) { fail(e.message); }
+});
+
+app.delete('/api/sftp/:sid', auth, (req, res) => { closeSftp(req.params.sid); res.sendStatus(204); });
+
+app.get('/api/sftp/:sid/list', auth, sftpAuth, (req, res) => {
+  const dir = rpath(req.query.path);
+  req.sftp.readdir(dir, cb(res, (list) => req.sftp.realpath(dir, (e, abs) => res.json({
+    path: e ? dir : abs,
+    entries: list
+      .map((f) => ({ name: f.filename, dir: f.attrs.isDirectory(), link: f.attrs.isSymbolicLink(), size: f.attrs.size, mtime: f.attrs.mtime * 1000 }))
+      .sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name)),
+  }))));
+});
+
+app.get('/api/sftp/:sid/download', auth, sftpAuth, (req, res) => {
+  const p = rpath(req.query.path);
+  req.sftp.stat(p, (err, st) => {
+    if (err) return res.status(400).json({ error: err.message });
+    if (st.isDirectory()) return res.status(400).json({ error: 'Cannot download a folder' });
+    res.setHeader('Content-Length', st.size);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(path.posix.basename(p))}`);
+    const rs = req.sftp.createReadStream(p);
+    rs.on('error', () => res.destroy());
+    res.on('close', () => rs.destroy());
+    rs.pipe(res);
+  });
+});
+
+// Raw-body upload: PUT /api/sftp/:sid/upload?path=/full/remote/path (up to 512 MB)
+app.put('/api/sftp/:sid/upload', auth, sftpAuth, (req, res) => {
+  const p = rpath(req.query.path);
+  const limit = 512 * 1024 * 1024;
+  let size = 0, aborted = false;
+  const ws = req.sftp.createWriteStream(p, { mode: 0o644 });
+  ws.on('error', (e) => { if (!res.headersSent) res.status(400).json({ error: e.message }); });
+  ws.on('close', () => { if (!aborted && !res.headersSent) res.sendStatus(204); });
+  req.on('data', (c) => { size += c.length; if (size > limit && !aborted) { aborted = true; ws.destroy(); res.status(413).json({ error: 'File too large (512 MB max)' }); req.destroy(); } });
+  req.on('aborted', () => { aborted = true; ws.destroy(); });
+  req.pipe(ws);
+});
+
+app.post('/api/sftp/:sid/mkdir', auth, sftpAuth, (req, res) => req.sftp.mkdir(rpath(req.body?.path), cb(res)));
+app.post('/api/sftp/:sid/rename', auth, sftpAuth, (req, res) => req.sftp.rename(rpath(req.body?.from), rpath(req.body?.to), cb(res)));
+app.post('/api/sftp/:sid/delete', auth, sftpAuth, (req, res) => {
+  const p = rpath(req.body?.path);
+  if (p === '/' || p === '.' || p === '') return res.status(400).json({ error: 'Refusing to delete that path' });
+  req.sftp.stat(p, (err, st) => {
+    if (err) return res.status(400).json({ error: err.message });
+    (st.isDirectory() ? req.sftp.rmdir : req.sftp.unlink).call(req.sftp, p, cb(res)); // folders must be empty
+  });
+});
+
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+
+// ---------- websockets ----------
+const server = createServer(app);
+const wssSSH = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+const wssVNC = new WebSocketServer({ noServer: true, maxPayload: 1 << 24, handleProtocols: (p) => (p.has('binary') ? 'binary' : false) });
+
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url, 'http://x');
+  const ok = verifyToken(url.searchParams.get('token'));
+  const host = cfg.hosts.find((h) => h.id === url.searchParams.get('hostId'));
+  if (!ok || !host) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
+  if (url.pathname === '/ws/ssh') wssSSH.handleUpgrade(req, socket, head, (ws) => bridgeSSH(ws, host));
+  else if (url.pathname === '/ws/vnc') wssVNC.handleUpgrade(req, socket, head, (ws) => bridgeVNC(ws, host));
+  else { socket.write('HTTP/1.1 404 Not Found\r\n\r\n'); socket.destroy(); }
+});
+
+function bridgeSSH(ws, host) {
+  const conn = new SSHClient();
+  let stream = null;
+  const send = (s) => ws.readyState === 1 && ws.send(s);
+  const status = (type, extra = {}) => send(JSON.stringify({ type, ...extra }));
+
+  ws.on('message', (data, isBinary) => {
+    if (isBinary) { stream?.write(data); return; }
+    let m;
+    try { m = JSON.parse(data.toString()); } catch { return; }
+    if (m.type === 'resize' && stream) stream.setWindow(Number(m.rows) || 24, Number(m.cols) || 80, 0, 0);
+    else if (m.type === 'start' && !stream && !conn._started) start(m);
+  });
+
+  function start(m) {
+    conn._started = true;
+    const opts = { host: host.host, port: host.sshPort, username: m.username || host.username, readyTimeout: 15000, keepaliveInterval: 20000 };
+    try {
+      if (host.authType === 'prompt') {
+        if (m.privateKey) opts.privateKey = m.privateKey; else opts.password = m.password;
+      } else if (host.authType === 'key') opts.privateKey = decrypt(host.secret);
+      else opts.password = decrypt(host.secret);
+    } catch { return status('error', { message: 'Could not decrypt saved credentials' }); }
+
+    conn.on('ready', () => {
+      conn.shell({ term: 'xterm-256color', cols: Number(m.cols) || 80, rows: Number(m.rows) || 24 }, (err, s) => {
+        if (err) return status('error', { message: err.message });
+        stream = s;
+        status('ready');
+        s.on('data', (d) => send(d));
+        s.stderr.on('data', (d) => send(d));
+        s.on('close', () => { status('closed'); ws.close(); conn.end(); });
+      });
+    });
+    conn.on('error', (e) => { status('error', { message: e.message }); ws.close(); });
+    try { conn.connect(opts); } catch (e) { status('error', { message: e.message }); ws.close(); }
+  }
+
+  ws.on('close', () => { try { conn.end(); } catch {} });
+}
+
+function bridgeVNC(ws, host) {
+  const sock = net.connect(host.vncPort, host.host);
+  sock.on('data', (d) => ws.readyState === 1 && ws.send(d));
+  sock.on('close', () => ws.close());
+  sock.on('error', () => ws.close());
+  ws.on('message', (d) => sock.write(d));
+  ws.on('close', () => sock.destroy());
+}
+
+server.listen(PORT, BIND, () => console.log(`Pi Hub gateway on http://${BIND}:${PORT}`));

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <title>Pi Hub</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="login" class="center hidden">
+    <form id="loginForm" class="card">
+      <h1>Pi Hub</h1>
+      <input id="pw" type="password" placeholder="Password" autocomplete="current-password" required>
+      <button class="primary">Sign in</button>
+      <p id="loginErr" class="err"></p>
+    </form>
+  </div>
+
+  <div id="app" class="hidden">
+    <header>
+      <nav id="tabs"></nav>
+      <button id="server" class="hidden" title="Change server address">Server</button>
+      <button id="logout" title="Sign out">Sign out</button>
+    </header>
+    <main id="views">
+      <section id="home" class="view active">
+        <div class="row"><h2>Hosts</h2><button id="addHost">+ Add host</button></div>
+        <div id="hostList" class="grid"></div>
+        <div class="row"><h2>Services</h2><button id="addService">+ Add service</button></div>
+        <div id="serviceList" class="grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

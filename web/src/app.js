@@ -1,0 +1,342 @@
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { WebLinksAddon } from '@xterm/addon-web-links';
+import RFB from '@novnc/novnc';
+import xtermCss from '@xterm/xterm/css/xterm.css';
+
+const $ = (s) => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  kids.flat().forEach((k) => e.append(k));
+  return e;
+};
+
+// ---- API ----
+let token = localStorage.getItem('pihub.token') || '';
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(opts.headers || {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (r.status === 401 && path !== '/api/login') { showLogin(); throw new Error('Unauthorized'); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.status === 204 ? null : r.json();
+}
+const wsUrl = (p, params) => {
+  const u = new URL(p, location.href);
+  u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
+  Object.entries({ token, ...params }).forEach(([k, v]) => u.searchParams.set(k, v));
+  return u.href;
+};
+
+// ---- login ----
+function showLogin() {
+  token = ''; localStorage.removeItem('pihub.token');
+  $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); $('#pw').focus();
+}
+$('#loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const { token: t } = await api('/api/login', { method: 'POST', body: { password: $('#pw').value } });
+    token = t; localStorage.setItem('pihub.token', t); $('#pw').value = ''; $('#loginErr').textContent = '';
+    start();
+  } catch (err) { $('#loginErr').textContent = err.message; }
+});
+if (window.PiHubNative) { $('#server').classList.remove('hidden'); $('#server').onclick = () => window.PiHubNative.changeServer(); }
+$('#logout').addEventListener('click', () => { sessions.forEach((s) => s.close()); showLogin(); });
+
+// ---- dialogs ----
+function ask(title, fields, okLabel = 'Save') {
+  return new Promise((resolve) => {
+    const form = $('#dlgForm');
+    form.replaceChildren(el('h2', { textContent: title }));
+    const inputs = {};
+    for (const f of fields) {
+      const input = f.options
+        ? el('select', {}, f.options.map(([v, l]) => el('option', { value: v, textContent: l })))
+        : f.multiline ? el('textarea', { rows: 6 }) : el('input', { type: f.type || 'text' });
+      input.value = f.value ?? '';
+      if (f.placeholder) input.placeholder = f.placeholder;
+      if (f.autofocus) setTimeout(() => input.focus(), 50);
+      inputs[f.name] = input;
+      form.append(el('label', { textContent: f.label }, input));
+    }
+    const cancel = el('button', { type: 'button', textContent: 'Cancel' });
+    const ok = el('button', { className: 'primary', textContent: okLabel, type: 'submit' });
+    form.append(el('div', { className: 'btns' }, ok, cancel));
+    const dlg = $('#dlg');
+    cancel.onclick = () => { dlg.close(); resolve(null); };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      dlg.close();
+      resolve(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value])));
+    };
+    dlg.oncancel = () => resolve(null);
+    dlg.showModal();
+  });
+}
+
+// ---- home lists ----
+let hosts = [], services = [];
+async function refresh() {
+  [hosts, services] = await Promise.all([api('/api/hosts'), api('/api/services')]);
+  const hl = $('#hostList'); hl.replaceChildren();
+  for (const h of hosts) {
+    hl.append(el('div', { className: 'tile' },
+      el('b', { textContent: h.name }),
+      el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}, vnc ${h.vncPort})` }),
+      el('div', { className: 'btns' },
+        el('button', { textContent: 'Terminal', onclick: () => openTerminal(h) }),
+        el('button', { textContent: 'Files', onclick: () => openFiles(h) }),
+        el('button', { textContent: 'Desktop', onclick: () => openDesktop(h) }),
+        el('button', { textContent: 'Edit', onclick: () => editHost(h) }),
+      )));
+  }
+  const sl = $('#serviceList'); sl.replaceChildren();
+  if (!services.length) sl.append(el('small', { textContent: 'No services yet. Add links to apps you host on the Pi.', style: 'color:var(--dim)' }));
+  for (const s of services) {
+    sl.append(el('div', { className: 'tile' },
+      el('b', { textContent: s.name }), el('small', { textContent: s.url }),
+      el('div', { className: 'btns' },
+        el('button', { textContent: 'Open', onclick: () => window.open(s.url, '_blank', 'noopener') }),
+        el('button', { textContent: 'Remove', onclick: async () => { await api(`/api/services/${s.id}`, { method: 'DELETE' }); refresh(); } }),
+      )));
+  }
+}
+
+async function editHost(h = {}) {
+  const r = await ask(h.id ? 'Edit host' : 'Add host', [
+    { name: 'name', label: 'Name', value: h.name, autofocus: true },
+    { name: 'host', label: 'Address (IP or hostname, as seen from the Pi)', value: h.host, placeholder: '192.168.1.50' },
+    { name: 'username', label: 'Username', value: h.username },
+    { name: 'sshPort', label: 'SSH port', value: h.sshPort ?? 22, type: 'number' },
+    { name: 'vncPort', label: 'VNC port', value: h.vncPort ?? 5900, type: 'number' },
+    { name: 'authType', label: 'Credentials', value: h.authType || 'prompt', options: [['prompt', 'Ask every time'], ['password', 'Save password (encrypted)'], ['key', 'Save private key (encrypted)']] },
+    { name: 'secret', label: 'Password / private key (blank keeps saved one)', multiline: true },
+  ]);
+  if (!r) return;
+  try { await api('/api/hosts', { method: 'POST', body: { ...r, id: h.id } }); refresh(); } catch (e) { alert(e.message); }
+}
+$('#addHost').onclick = () => editHost();
+$('#addService').onclick = async () => {
+  const r = await ask('Add service', [
+    { name: 'name', label: 'Name', autofocus: true },
+    { name: 'url', label: 'URL', placeholder: 'https://photos.2pct.app' },
+  ]);
+  if (!r) return;
+  try { await api('/api/services', { method: 'POST', body: r }); refresh(); } catch (e) { alert(e.message); }
+};
+
+// ---- sessions (tabs) ----
+const sessions = new Set();
+const tabs = $('#tabs');
+const homeTab = el('button', { className: 'tab active', textContent: 'Home', onclick: () => activate(null) });
+tabs.append(homeTab);
+
+function activate(sess) {
+  homeTab.classList.toggle('active', !sess);
+  $('#home').classList.toggle('active', !sess);
+  sessions.forEach((s) => {
+    s.tab.classList.toggle('active', s === sess);
+    s.view.classList.toggle('active', s === sess);
+  });
+  sess?.focus?.();
+}
+
+function addSession(label, view, impl) {
+  const sess = { view, ...impl };
+  sess.tab = el('button', { className: 'tab', onclick: () => activate(sess) },
+    el('span', { textContent: label }),
+    el('span', { className: 'x', textContent: '✕', onclick: (e) => { e.stopPropagation(); sess.close(); } }));
+  const origClose = impl.close;
+  sess.close = () => { origClose?.(); sess.tab.remove(); view.remove(); sessions.delete(sess); activate([...sessions].pop() || null); };
+  tabs.append(sess.tab);
+  $('#views').append(view);
+  sessions.add(sess);
+  activate(sess);
+  return sess;
+}
+
+// ---- terminal ----
+async function openTerminal(h) {
+  let creds = {};
+  if (h.authType === 'prompt') {
+    creds = await ask(`Connect to ${h.name}`, [
+      { name: 'username', label: 'Username', value: h.username || 'pi' },
+      { name: 'password', label: 'Password', type: 'password', autofocus: true },
+    ], 'Connect');
+    if (!creds) return;
+  }
+  const view = el('section', { className: 'view session' });
+  const holder = el('div', { className: 'term' });
+  const badge = el('div', { className: 'badge', textContent: 'connecting…' });
+  const keys = el('div', { className: 'keybar' });
+  view.append(holder, badge, keys);
+
+  const term = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: 'ui-monospace, Menlo, Consolas, monospace', theme: { background: '#000000' }, scrollback: 5000 });
+  const fit = new FitAddon();
+  term.loadAddon(fit); term.loadAddon(new WebLinksAddon());
+
+  const ws = new WebSocket(wsUrl('/ws/ssh', { hostId: h.id }));
+  ws.binaryType = 'arraybuffer';
+  const enc = new TextEncoder();
+  const sendResize = () => ws.readyState === 1 && ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+
+  const sess = addSession(h.name, view, {
+    focus: () => requestAnimationFrame(() => { fit.fit(); term.focus(); }),
+    close: () => { try { ws.close(); } catch {} ro.disconnect(); term.dispose(); },
+  });
+  term.open(holder);
+  fit.fit();
+  // On-screen keys for phones: Esc/Tab/arrows and a sticky Ctrl.
+  let ctrl = false;
+  const ctrlBtn = el('button', { textContent: 'Ctrl', onclick: () => { ctrl = !ctrl; ctrlBtn.classList.toggle('on', ctrl); term.focus(); } });
+  const send = (s) => ws.readyState === 1 && ws.send(enc.encode(s));
+  const key = (label, seq) => el('button', { textContent: label, onclick: () => { send(seq); term.focus(); } });
+  keys.append(key('Esc', '\x1b'), key('Tab', '\t'), ctrlBtn, key('↑', '\x1b[A'), key('↓', '\x1b[B'), key('←', '\x1b[D'), key('→', '\x1b[C'), key('|', '|'), key('~', '~'), key('-', '-'), key('/', '/'));
+  term.onData((d) => {
+    if (ctrl && d.length === 1) { // sticky Ctrl from the key bar: letters become control codes
+      const c = d.toUpperCase().charCodeAt(0);
+      if (c >= 64 && c <= 95) { d = String.fromCharCode(c - 64); }
+      ctrl = false; ctrlBtn.classList.remove('on');
+    }
+    send(d);
+  });
+  term.onResize(sendResize);
+  const ro = new ResizeObserver(() => { if (view.classList.contains('active')) fit.fit(); });
+  ro.observe(holder);
+
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'start', cols: term.cols, rows: term.rows, ...creds }));
+  ws.onmessage = (ev) => {
+    if (typeof ev.data === 'string') {
+      const m = JSON.parse(ev.data);
+      if (m.type === 'ready') { badge.textContent = 'connected'; setTimeout(() => badge.remove(), 1500); term.focus(); }
+      if (m.type === 'error') { badge.textContent = 'error'; term.write(`\r\n\x1b[31m${m.message}\x1b[0m\r\n`); }
+      if (m.type === 'closed') term.write('\r\n\x1b[33m[session closed]\x1b[0m\r\n');
+    } else term.write(new Uint8Array(ev.data));
+  };
+  ws.onclose = () => { badge.isConnected && (badge.textContent = 'disconnected'); };
+  return sess;
+}
+
+// ---- files (SFTP) ----
+const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`);
+const join = (dir, name) => (dir.endsWith('/') ? dir : dir + '/') + name;
+const parent = (p) => (p.replace(/\/+$/, '').split('/').slice(0, -1).join('/') || '/');
+
+async function openFiles(h) {
+  let creds = {};
+  if (h.authType === 'prompt') {
+    creds = await ask(`Browse files on ${h.name}`, [
+      { name: 'username', label: 'Username', value: h.username || 'pi' },
+      { name: 'password', label: 'Password', type: 'password', autofocus: true },
+    ], 'Connect');
+    if (!creds) return;
+  }
+  let opened;
+  try { opened = await api('/api/sftp/open', { method: 'POST', body: { hostId: h.id, ...creds } }); } catch (e) { alert(e.message); return; }
+  const sid = opened.sid;
+  let cwd = opened.home;
+
+  const view = el('section', { className: 'view session files' });
+  const pathInput = el('input', { className: 'grow', spellcheck: false });
+  const list = el('div', { className: 'flist' });
+  const status = el('small', { className: 'dim' });
+  const fileInput = el('input', { type: 'file', multiple: true, className: 'hidden' });
+  const bar = el('div', { className: 'fbar' },
+    el('button', { textContent: '↑ Up', onclick: () => go(parent(cwd)) }),
+    pathInput,
+    el('button', { textContent: 'Refresh', onclick: () => go(cwd) }),
+    el('button', { textContent: 'New folder', onclick: newFolder }),
+    el('button', { textContent: 'Upload', onclick: () => fileInput.click() }),
+    fileInput);
+  view.append(bar, status, list);
+  pathInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(pathInput.value); });
+
+  const call = (p, opts) => api(`/api/sftp/${sid}/${p}`, opts);
+
+  async function go(p) {
+    status.textContent = 'Loading…';
+    try {
+      const r = await call(`list?path=${encodeURIComponent(p)}`);
+      cwd = r.path; pathInput.value = cwd; status.textContent = `${r.entries.length} items`;
+      list.replaceChildren(...r.entries.map(row));
+    } catch (e) { status.textContent = e.message; status.className = 'err'; setTimeout(() => (status.className = 'dim'), 3000); }
+  }
+  function row(f) {
+    const full = join(cwd, f.name);
+    const name = el('span', { className: 'fname', textContent: (f.dir ? '📁 ' : '📄 ') + f.name, onclick: () => (f.dir ? go(full) : download(full, f.name)) });
+    return el('div', { className: 'frow' }, name,
+      el('span', { className: 'dim fsize', textContent: f.dir ? '' : fmtSize(f.size) }),
+      el('span', { className: 'dim fdate', textContent: f.mtime ? new Date(f.mtime).toLocaleString() : '' }),
+      el('span', { className: 'fact' },
+        f.dir ? '' : el('button', { textContent: '⬇', title: 'Download', onclick: () => download(full, f.name) }),
+        el('button', { textContent: '✎', title: 'Rename', onclick: async () => {
+          const r = await ask('Rename', [{ name: 'to', label: 'New name', value: f.name, autofocus: true }]);
+          if (r?.to && r.to !== f.name) { try { await call('rename', { method: 'POST', body: { from: full, to: join(cwd, r.to) } }); go(cwd); } catch (e) { alert(e.message); } }
+        } }),
+        el('button', { textContent: '🗑', title: 'Delete', onclick: async () => {
+          if (!confirm(`Delete ${f.name}?${f.dir ? ' (folder must be empty)' : ''}`)) return;
+          try { await call('delete', { method: 'POST', body: { path: full } }); go(cwd); } catch (e) { alert(e.message); }
+        } })));
+  }
+  async function download(full, name) {
+    status.textContent = `Downloading ${name}…`;
+    try {
+      const r = await fetch(`/api/sftp/${sid}/download?path=${encodeURIComponent(full)}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+      const url = URL.createObjectURL(await r.blob());
+      el('a', { href: url, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      status.textContent = 'Downloaded ' + name;
+    } catch (e) { status.textContent = e.message; }
+  }
+  async function newFolder() {
+    const r = await ask('New folder', [{ name: 'name', label: 'Name', autofocus: true }], 'Create');
+    if (!r?.name) return;
+    try { await call('mkdir', { method: 'POST', body: { path: join(cwd, r.name) } }); go(cwd); } catch (e) { alert(e.message); }
+  }
+  fileInput.addEventListener('change', async () => {
+    for (const f of fileInput.files) {
+      status.textContent = `Uploading ${f.name}…`;
+      try {
+        const r = await fetch(`/api/sftp/${sid}/upload?path=${encodeURIComponent(join(cwd, f.name))}`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' }, body: f });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+      } catch (e) { alert(`${f.name}: ${e.message}`); }
+    }
+    fileInput.value = ''; go(cwd);
+  });
+
+  addSession(`${h.name} (files)`, view, { close: () => { fetch(`/api/sftp/${sid}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }).catch(() => {}); } });
+  go(cwd);
+}
+
+// ---- desktop (VNC) ----
+function openDesktop(h) {
+  const view = el('section', { className: 'view session' });
+  const holder = el('div', { className: 'vnc' });
+  const badge = el('div', { className: 'badge', textContent: 'connecting…' });
+  view.append(holder, badge);
+  let rfb;
+  const sess = addSession(`${h.name} (desktop)`, view, { close: () => { try { rfb?.disconnect(); } catch {} } });
+  rfb = new RFB(holder, wsUrl('/ws/vnc', { hostId: h.id }), { wsProtocols: ['binary'] });
+  rfb.scaleViewport = true;
+  rfb.resizeSession = false;
+  rfb.addEventListener('connect', () => { badge.textContent = 'connected'; setTimeout(() => badge.remove(), 1500); });
+  rfb.addEventListener('disconnect', (e) => { badge.isConnected || holder.append(badge); badge.textContent = e.detail.clean ? 'disconnected' : 'connection failed (is VNC enabled on the Pi?)'; });
+  rfb.addEventListener('credentialsrequired', async () => {
+    const r = await ask(`VNC password for ${h.name}`, [{ name: 'password', label: 'Password', type: 'password', autofocus: true }], 'Connect');
+    if (r) rfb.sendCredentials({ password: r.password }); else rfb.disconnect();
+  });
+  return sess;
+}
+
+// ---- boot ----
+function start() {
+  $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
+  refresh().catch(() => {});
+}
+document.head.append(el('style', { textContent: xtermCss }));
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+token ? start() : showLogin();

@@ -1,0 +1,15 @@
+[Unit]
+Description=Pi Hub gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/pi-hub/gateway
+Environment=PORT=8787
+Environment=BIND=127.0.0.1
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

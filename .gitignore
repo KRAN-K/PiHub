@@ -1,0 +1,6 @@
+node_modules/
+gateway/data/
+gateway/public/
+*.zip
+android/.gradle/
+android/app/build/

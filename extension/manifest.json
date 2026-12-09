@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Pi Hub",
+  "version": "0.1.0",
+  "description": "Open your Pi Hub gateway (SSH terminal, remote desktop, launcher) in a tab or the side panel.",
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "action": { "default_title": "Pi Hub", "default_popup": "popup.html" },
+  "options_page": "options.html",
+  "side_panel": { "default_path": "sidepanel.html" },
+  "permissions": ["storage", "sidePanel"],
+  "minimum_chrome_version": "114"
+}
