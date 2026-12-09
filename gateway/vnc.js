@@ -71,6 +71,10 @@ export async function loginVeNCrypt(host, port, user, pass) {
     if (!pick) throw new Error('Server offers no supported login type (' + subs.join(',') + ')');
     const sel = Buffer.alloc(4); sel.writeUInt32BE(pick); raw.write(sel);
 
+    // Some servers (wayvnc/neatvnc, libvncserver) answer the choice with a one-byte accept flag
+    // before the TLS handshake; others go straight to TLS. Handle both.
+    const ack = await r.read(1, 800).catch(() => null);
+    if (ack && ack[0] === 0) throw new Error('Server rejected the login type');
     r.detach(); // TLS starts right after this
     const secure = await new Promise((resolve, reject) => {
       const t = tls.connect({ socket: raw, rejectUnauthorized: false }, () => resolve(t)); // self-signed cert on the Pi itself
