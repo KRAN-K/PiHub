@@ -3,9 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// One version for the whole project: ../VERSION (bump with scripts/bump.mjs)
+// One version for the whole project: ../VERSION, written like 1-0, 1-2, 1-3 (bump with scripts/bump.mjs)
 val projectVersion = rootProject.file("../VERSION").readText().trim()
-val (vMajor, vMinor, vPatch) = projectVersion.split(".").map { it.toInt() }
+val (vMajor, vMinor) = projectVersion.split("-").map { it.toInt() }
 // Server address baked into the app so there is nothing to type. Override: gradle -PdefaultServer=https://...
 val defaultServer = (project.findProperty("defaultServer") as String?) ?: "https://white.tail675a30.ts.net/"
 
@@ -16,7 +16,7 @@ android {
         applicationId = "app.pct.pihub"
         minSdk = 26
         targetSdk = 34
-        versionCode = vMajor * 10000 + vMinor * 100 + vPatch
+        versionCode = vMajor * 10000 + vMinor * 100  // always above the old 0.2.0 build (200)
         versionName = projectVersion
         buildConfigField("String", "DEFAULT_SERVER", "\"$defaultServer\"")
     }

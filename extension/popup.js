@@ -10,4 +10,4 @@ document.getElementById('panel').onclick = async () => {
   window.close();
 };
 document.getElementById('opts').onclick = () => { chrome.runtime.openOptionsPage(); window.close(); };
-document.getElementById('ver').textContent = 'Extension v' + chrome.runtime.getManifest().version;
+document.getElementById('ver').textContent = 'Extension ' + chrome.runtime.getManifest().version_name;

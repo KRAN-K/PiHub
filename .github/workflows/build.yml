@@ -27,8 +27,8 @@ jobs:
       - run: gradle assembleDebug
         working-directory: android
       - name: Name the APK with its version
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk PiHub-${{ steps.ver.outputs.v }}.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk PiHub-v${{ steps.ver.outputs.v }}.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: PiHub-${{ steps.ver.outputs.v }}-apk
-          path: PiHub-${{ steps.ver.outputs.v }}.apk
+          name: PiHub-v${{ steps.ver.outputs.v }}-apk
+          path: PiHub-v${{ steps.ver.outputs.v }}.apk
