@@ -3,9 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// One version for the whole project: ../VERSION, written like 1-0, 1-2, 1-3 (bump with scripts/bump.mjs)
+// One version for the whole project: ../VERSION, written like 1.0, 1.2, 1.3 (bump with scripts/bump.mjs)
 val projectVersion = rootProject.file("../VERSION").readText().trim()
-val (vMajor, vMinor) = projectVersion.split("-").map { it.toInt() }
+val (vMajor, vMinor) = projectVersion.split(".").map { it.toInt() }
 // Server address baked into the app so there is nothing to type. Override: gradle -PdefaultServer=https://...
 val defaultServer = (project.findProperty("defaultServer") as String?) ?: "https://white.tail675a30.ts.net/"
 

@@ -1,11 +1,11 @@
-// Usage: node scripts/bump.mjs v1-2      (also accepts 1-2)
-// Versions look like v1-0, v1-2, v1-3. One version for everything: VERSION, the extension manifest,
+// Usage: node scripts/bump.mjs v1.2      (also accepts 1.2)
+// Versions look like v1.0, v1.2, v1.3. One version for everything: VERSION, the extension manifest,
 // and the package.json files. The web bundle and Android app read VERSION at build time.
 import fs from 'node:fs';
-const m = /^v?(\d+)-(\d+)$/.exec(process.argv[2] || '');
-if (!m) { console.error('Usage: node scripts/bump.mjs v1-2'); process.exit(1); }
+const m = /^v?(\d+)\.(\d+)$/.exec(process.argv[2] || '');
+if (!m) { console.error('Usage: node scripts/bump.mjs v1.2'); process.exit(1); }
 const [, major, minor] = m;
-const label = `${major}-${minor}`;
+const label = `${major}.${minor}`;
 fs.writeFileSync('VERSION', label + '\n');
 const man = JSON.parse(fs.readFileSync('extension/manifest.json', 'utf8'));
 man.version = `${major}.${minor}`;          // Chrome needs dotted numbers
