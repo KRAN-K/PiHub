@@ -134,7 +134,7 @@ app.post('/api/hosts', auth, (req, res) => {
   const host = String(b.host || '').trim();
   if (!host || /[\s/]/.test(host)) return res.status(400).json({ error: 'Invalid host' });
   const existing = cfg.hosts.find((h) => h.id === b.id);
-  const rec = existing || { id: slug() };
+  const rec = existing ? { ...existing } : { id: slug() };
   Object.assign(rec, {
     name: String(b.name || host).slice(0, 60),
     host,
@@ -145,7 +145,8 @@ app.post('/api/hosts', auth, (req, res) => {
   });
   if (rec.authType === 'prompt') delete rec.secret;
   else if (b.secret) rec.secret = encrypt(String(b.secret)); // blank keeps the old secret
-  if (!existing) cfg.hosts.push(rec);
+  else if (!rec.secret) return res.status(400).json({ error: 'Enter the password or private key to save, or choose "Ask every time".' });
+  if (existing) cfg.hosts[cfg.hosts.indexOf(existing)] = rec; else cfg.hosts.push(rec);
   saveConfig(cfg);
   res.json(publicHost(rec));
 });
