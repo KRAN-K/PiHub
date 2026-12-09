@@ -56,3 +56,5 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 .tab:not(.active) .x{background:#ffffff14}
 .tab .x:hover,.tab .x:active{background:#0006}
 #logout,#server{min-height:44px;padding:0 14px;font-weight:600}
+
+.ver{color:var(--dim);white-space:nowrap;font-size:12px;padding:0 4px}

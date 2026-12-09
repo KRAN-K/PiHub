@@ -16,6 +16,12 @@ const PORT = Number(process.env.PORT || 8787);
 const BIND = process.env.BIND || '127.0.0.1'; // put a tunnel / reverse proxy in front for 2pct.app
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
+const VERSION = (() => {
+  for (const p of [path.join(__dirname, '..', 'VERSION'), path.join(__dirname, 'package.json')]) {
+    try { const t = fs.readFileSync(p, 'utf8').trim(); return p.endsWith('.json') ? JSON.parse(t).version : t; } catch {}
+  }
+  return 'unknown';
+})();
 const TOKEN_TTL_MS = 30 * 24 * 3600 * 1000;
 
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -106,6 +112,8 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
+
+app.get('/api/version', (_req, res) => res.json({ gateway: VERSION }));
 
 app.post('/api/login', (req, res) => {
   const ip = req.ip;
@@ -406,4 +414,4 @@ async function bridgeVNC(ws, host, creds) {
   } catch { ws.close(); upstream.destroy(); }
 }
 
-server.listen(PORT, BIND, () => console.log(`Pi Hub gateway on http://${BIND}:${PORT}`));
+server.listen(PORT, BIND, () => console.log(`Pi Hub gateway v${VERSION} on http://${BIND}:${PORT}`));

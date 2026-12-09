@@ -37,10 +37,11 @@ class MainActivity : ComponentActivity() {
             webChromeClient = WebChromeClient()
             addJavascriptInterface(object {
                 @JavascriptInterface fun changeServer() { runOnUiThread { askServer() } }
+                @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
             }, "PiHubNative")
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
-                    val base = prefs.getString("server", null)?.let { Uri.parse(it).host }
+                    val base = Uri.parse(server()).host
                     if (r.url.host == base) return false
                     startActivity(Intent(Intent.ACTION_VIEW, r.url)) // other sites (service links) open outside
                     return true
@@ -52,16 +53,19 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() { if (web.canGoBack()) web.goBack() else finish() }
         })
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
-        else prefs.getString("server", null)?.let { web.loadUrl(it) } ?: askServer(first = true)
+        else web.loadUrl(server())
     }
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); web.saveState(out) }
+
+    /** Address you typed under "Server", otherwise the one built into the app. */
+    private fun server(): String = prefs.getString("server", null) ?: BuildConfig.DEFAULT_SERVER
 
     private fun askServer(first: Boolean = false) {
         val input = EditText(this).apply {
             hint = "https://pi.2pct.app"
             inputType = InputType.TYPE_TEXT_VARIATION_URI
-            setText(prefs.getString("server", ""))
+            setText(server())
         }
         AlertDialog.Builder(this)
             .setTitle("Pi Hub server address")

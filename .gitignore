@@ -4,3 +4,5 @@ gateway/public/
 *.zip
 android/.gradle/
 android/app/build/
+android/*.jks
+*.jks

@@ -9,7 +9,26 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.7 }
+      - name: Version
+        id: ver
+        run: echo "v=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+      - name: Fixed signing key (if the secrets exist)
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/pihub.jks"
+            echo "PIHUB_KEYSTORE=$RUNNER_TEMP/pihub.jks" >> "$GITHUB_ENV"
+            echo "PIHUB_KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "Using the fixed signing key"
+          else
+            echo "::warning::No signing secrets set - APK is signed with a throwaway key and will not install over a previous version"
+          fi
       - run: gradle assembleDebug
         working-directory: android
+      - name: Name the APK with its version
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk PiHub-${{ steps.ver.outputs.v }}.apk
       - uses: actions/upload-artifact@v4
-        with: { name: PiHub-debug-apk, path: android/app/build/outputs/apk/debug/app-debug.apk }
+        with:
+          name: PiHub-${{ steps.ver.outputs.v }}-apk
+          path: PiHub-${{ steps.ver.outputs.v }}.apk

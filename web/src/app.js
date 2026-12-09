@@ -352,6 +352,17 @@ async function openDesktop(h) {
   return sess;
 }
 
+// ---- version ----
+(async () => {
+  let text = `v${__WEB_VERSION__}`;
+  if (window.PiHubNative?.version) text += ` · app v${window.PiHubNative.version()}`;
+  try {
+    const { gateway } = await (await fetch('/api/version')).json();
+    if (gateway !== __WEB_VERSION__) text += ` · gateway v${gateway}`; // mismatch: pull + rebuild on the Pi
+  } catch {}
+  $('#ver').textContent = text; $('#verLogin').textContent = text;
+})();
+
 // ---- boot ----
 function start() {
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
