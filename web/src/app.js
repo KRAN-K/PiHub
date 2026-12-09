@@ -113,10 +113,14 @@ async function editHost(h = {}) {
     { name: 'sshPort', label: 'SSH port', value: h.sshPort ?? 22, type: 'number' },
     { name: 'vncPort', label: 'VNC port', value: h.vncPort ?? 5900, type: 'number' },
     { name: 'authType', label: 'Credentials', value: h.authType || 'prompt', options: [['prompt', 'Ask every time'], ['password', 'Save password (encrypted)'], ['key', 'Save private key (encrypted)']] },
-    { name: 'secret', label: 'Password / private key (blank keeps saved one)', multiline: true },
+    { name: 'secretPw', label: 'Password to save (only if "Save password"; blank keeps the saved one)', type: 'password' },
+    { name: 'secretKey', label: 'Private key to save (only if "Save private key")', multiline: true },
   ]);
   if (!r) return;
-  try { await api('/api/hosts', { method: 'POST', body: { ...r, id: h.id } }); refresh(); } catch (e) { alert(e.message); }
+  const { secretPw, secretKey, ...rest } = r;
+  const secret = rest.authType === 'key' ? secretKey : rest.authType === 'password' ? secretPw : '';
+  try { await api('/api/hosts', { method: 'POST', body: { ...rest, secret, id: h.id } }); refresh(); }
+  catch (e) { alert('Not saved: ' + e.message); editHost({ ...h, ...rest }); }
 }
 $('#addHost').onclick = () => editHost();
 $('#addService').onclick = async () => {
