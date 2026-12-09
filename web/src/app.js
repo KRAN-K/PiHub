@@ -60,10 +60,11 @@ function revealable(input) {
 { const pw = $('#pw'); const slot = document.createComment('pw'); pw.replaceWith(slot); slot.replaceWith(revealable(pw)); }
 
 // ---- dialogs ----
-function ask(title, fields, okLabel = 'Save') {
+function ask(title, fields, okLabel = 'Save', message = '') {
   return new Promise((resolve) => {
     const form = $('#dlgForm');
     form.replaceChildren(el('h2', { textContent: title }));
+    if (message) form.append(el('p', { textContent: message, style: 'white-space:pre-line;margin:0;line-height:1.5' }));
     const inputs = {};
     for (const f of fields) {
       const input = f.options
@@ -377,6 +378,45 @@ async function openDesktop(h) {
   return sess;
 }
 
+// ---- check for updates ----
+const parseVer = (s) => String(s).replace(/^v/i, '').split(/[.-]/).map((n) => parseInt(n, 10) || 0);
+const newer = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] || 0) - (b[i] || 0); if (d) return d > 0; } return false; };
+
+async function checkUpdates() {
+  const btn = $('#checkUpdates');
+  btn.disabled = true; btn.textContent = 'Checking…';
+  try {
+    const r = await fetch('https://api.github.com/repos/KRAN-K/PiHub/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+    const rel = await r.json();
+    const latest = rel.tag_name;
+    const apk = (rel.assets || []).find((x) => x.name.endsWith('.apk'));
+    const lines = [`Latest release: ${latest}`];
+    let appUpdate = false;
+    const nativeVer = window.PiHubNative?.version ? window.PiHubNative.version() : null;
+    if (nativeVer) {
+      appUpdate = newer(parseVer(latest), parseVer(nativeVer));
+      lines.push(appUpdate ? `App: v${nativeVer} -> ${latest} is available` : `App: v${nativeVer} is up to date`);
+    }
+    let gw = null;
+    try { gw = (await (await fetch('/api/version')).json()).gateway; } catch {}
+    if (gw) {
+      lines.push(newer(parseVer(latest), parseVer(gw))
+        ? `Pi (web + gateway): v${gw} -> ${latest} is available.\nOn the Pi run:\ncd ~/pi-hub && git pull && (cd web && npm run build) && sudo systemctl restart pihub`
+        : `Pi (web + gateway): v${gw} is up to date`);
+    }
+    if (appUpdate && apk) {
+      const go = await ask('Update available', [], 'Update app now', lines.join('\n'));
+      if (go) window.PiHubNative.installUpdate(apk.browser_download_url);
+    } else {
+      await ask('Updates', [], 'OK', lines.join('\n'));
+    }
+  } catch (e) {
+    await ask('Could not check for updates', [], 'OK', e.message + '\nThis needs internet access, not just Tailscale.');
+  } finally { btn.disabled = false; btn.textContent = 'Check for updates'; }
+}
+$('#checkUpdates').addEventListener('click', checkUpdates);
+
 // ---- version ----
 (async () => {
   let text = `v${__WEB_VERSION__}`;
@@ -385,7 +425,7 @@ async function openDesktop(h) {
     const { gateway } = await (await fetch('/api/version')).json();
     if (gateway !== __WEB_VERSION__) text += ` · gateway v${gateway}`; // mismatch: pull + rebuild on the Pi
   } catch {}
-  $('#ver').textContent = text; $('#verLogin').textContent = text;
+  $('#ver').textContent = text; $('#verLogin').textContent = text; $('#ver2').textContent = text;
 })();
 
 // ---- boot ----

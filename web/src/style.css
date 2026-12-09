@@ -62,3 +62,5 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 .pwrow{display:flex;gap:6px}.pwrow input{flex:1;min-width:0}
 .reveal{min-width:64px;font-weight:600}
 #loginForm .pwrow{width:100%}
+
+.about{margin-top:28px;padding-top:12px;border-top:1px solid var(--line)}

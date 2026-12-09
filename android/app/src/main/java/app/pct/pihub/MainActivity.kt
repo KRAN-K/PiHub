@@ -13,7 +13,14 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.provider.Settings
 import android.widget.EditText
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -38,6 +45,7 @@ class MainActivity : ComponentActivity() {
             addJavascriptInterface(object {
                 @JavascriptInterface fun changeServer() { runOnUiThread { askServer() } }
                 @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
+                @JavascriptInterface fun installUpdate(url: String) { runOnUiThread { startUpdate(url) } }
             }, "PiHubNative")
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
@@ -86,5 +94,37 @@ class MainActivity : ComponentActivity() {
             }
             .apply { if (!first) setNegativeButton("Cancel", null) }
             .show()
+    }
+
+    /** Downloads a newer APK from this project's GitHub releases and hands it to Android's installer.
+     *  Same signing key as the installed app, so it installs over it and keeps your settings. */
+    private fun startUpdate(url: String) {
+        if (!url.startsWith("https://github.com/KRAN-K/PiHub/releases/download/")) {
+            Toast.makeText(this, "Refusing to download from an unexpected address", Toast.LENGTH_LONG).show(); return
+        }
+        if (!packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Allow Pi Hub to install apps, then tap Update again", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        Toast.makeText(this, "Downloading update…", Toast.LENGTH_SHORT).show()
+        thread {
+            try {
+                val dir = File(cacheDir, "updates").apply { mkdirs() }
+                val out = File(dir, "PiHub-update.apk")
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 15000; conn.readTimeout = 60000
+                conn.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
+                runOnUiThread {
+                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", out)
+                    startActivity(Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, "Update failed: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
+        }
     }
 }
