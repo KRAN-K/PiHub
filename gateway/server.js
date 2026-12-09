@@ -41,6 +41,7 @@ function loadConfig() {
       { id: 'local', name: 'This Pi', host: '127.0.0.1', sshPort: 22, vncPort: 5900, username: 'pi', authType: 'prompt' },
     ],
     services: [],
+    settings: { displayName: '' },
   };
   saveConfig(cfg);
   if (!process.env.PIHUB_PASSWORD) {
@@ -52,6 +53,7 @@ function saveConfig(c) {
   fs.writeFileSync(CONFIG_FILE, JSON.stringify(c, null, 2), { mode: 0o600 });
 }
 const cfg = loadConfig();
+cfg.settings = cfg.settings || { displayName: '' };
 
 const encKey = crypto.scryptSync(cfg.secret, 'pihub-enc', 32);
 function encrypt(text) {
@@ -291,6 +293,61 @@ app.post('/api/sftp/:sid/delete', auth, sftpAuth, (req, res) => {
   });
 });
 
+
+
+// ---------- settings + host status ----------
+app.get('/api/settings', auth, (_req, res) => res.json(cfg.settings));
+app.post('/api/settings', auth, (req, res) => {
+  cfg.settings.displayName = String(req.body?.displayName ?? '').trim().slice(0, 40);
+  saveConfig(cfg);
+  res.json(cfg.settings);
+});
+
+// Fixed, read-only command (no user input) that reports temperature, load, memory, disk and uptime.
+const STATS_CMD = [
+  'LC_ALL=C',
+  "cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null; echo ---",
+  "cat /proc/loadavg; echo ---",
+  "free -m | awk 'NR==2{print $2, $3}'; echo ---",
+  "df -k / | awk 'NR==2{print $2, $3}'; echo ---",
+  "cut -d. -f1 /proc/uptime",
+].join('; ').replace('LC_ALL=C;', 'export LC_ALL=C;');
+const statsCache = new Map(); // hostId -> {t, data}
+
+function parseStats(out) {
+  const [temp, load, mem, disk, up] = out.split('---').map((x) => x.trim());
+  const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : null; };
+  const [l1, l5, l15] = (load || '').split(/\s+/).slice(0, 3).map(n);
+  const [mt, mu] = (mem || '').split(/\s+/).map(n);
+  const [dt, du] = (disk || '').split(/\s+/).map(n);
+  return {
+    tempC: temp ? n(temp) / 1000 : null, load: [l1, l5, l15],
+    memTotalMB: mt, memUsedMB: mu, diskTotalKB: dt, diskUsedKB: du, uptimeSec: n(up), at: Date.now(),
+  };
+}
+
+app.get('/api/hosts/:id/stats', auth, (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (host.authType === 'prompt' || !host.secret) return res.status(400).json({ error: 'Save the password on this host to see its status' });
+  const hit = statsCache.get(host.id);
+  if (hit && Date.now() - hit.t < 5000) return res.json(hit.data);
+  const opts = { host: host.host, port: host.sshPort, username: host.username, readyTimeout: 8000 };
+  try { if (host.authType === 'key') opts.privateKey = decrypt(host.secret); else opts.password = decrypt(host.secret); }
+  catch { return res.status(500).json({ error: 'Could not decrypt saved credentials' }); }
+  const conn = new SSHClient();
+  let done = false;
+  const finish = (code, body) => { if (done) return; done = true; clearTimeout(timer); try { conn.end(); } catch {} res.status(code).json(body); };
+  const timer = setTimeout(() => finish(504, { error: 'Timed out' }), 12000);
+  conn.on('error', (e) => finish(502, { error: e.message }));
+  conn.on('ready', () => conn.exec(STATS_CMD, (err, stream) => {
+    if (err) return finish(502, { error: err.message });
+    let out = '';
+    stream.on('data', (d) => { out += d; });
+    stream.on('close', () => { const data = parseStats(out); statsCache.set(host.id, { t: Date.now(), data }); finish(200, data); });
+  }));
+  try { conn.connect(opts); } catch (e) { finish(502, { error: e.message }); }
+});
 
 // ---------- VNC tickets ----------
 // Desktop sessions are opened in two steps so Linux-account logins never travel in a URL:

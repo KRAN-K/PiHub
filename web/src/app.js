@@ -91,15 +91,79 @@ function ask(title, fields, okLabel = 'Save', message = '') {
   });
 }
 
+// ---- preferences (per device) + settings ----
+const prefs = { fontSize: 14, keepAwake: true, ...JSON.parse(localStorage.getItem('pihub.prefs') || '{}') };
+const savePrefs = () => localStorage.setItem('pihub.prefs', JSON.stringify(prefs));
+let displayName = '';
+
+function greet() {
+  const hr = new Date().getHours();
+  const part = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+  $('#greeting').textContent = displayName ? `${part}, ${displayName}` : part;
+}
+
+$('#openSettings').addEventListener('click', async () => {
+  const r = await ask('Settings', [
+    { name: 'displayName', label: 'Your name (shown in the greeting, on every device)', value: displayName },
+    { name: 'fontSize', label: 'Terminal text size (this device)', type: 'number', value: prefs.fontSize },
+    { name: 'keepAwake', label: 'Keep the screen on during terminal and desktop sessions (this device)', value: prefs.keepAwake ? 'yes' : 'no', options: [['yes', 'Yes'], ['no', 'No']] },
+  ]);
+  if (!r) return;
+  prefs.fontSize = Math.min(28, Math.max(9, Number(r.fontSize) || 14));
+  prefs.keepAwake = r.keepAwake === 'yes';
+  savePrefs();
+  try { displayName = (await api('/api/settings', { method: 'POST', body: { displayName: r.displayName } })).displayName; } catch {}
+  greet(); applyWakeLock();
+  sessions.forEach((s) => s.setFontSize?.(prefs.fontSize));
+});
+
+// ---- Pi status line on each saved host ----
+const fmtUp = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
+function renderStat(box, st) {
+  const parts = [];
+  if (st.tempC != null) parts.push(el('span', { className: st.tempC >= 75 ? 'hot' : st.tempC >= 65 ? 'warm' : '', textContent: `🌡 ${st.tempC.toFixed(0)}°C` }));
+  if (st.load?.[0] != null) parts.push(el('span', { textContent: `load ${st.load[0].toFixed(2)}` }));
+  if (st.memTotalMB) parts.push(el('span', { textContent: `RAM ${Math.round((st.memUsedMB / st.memTotalMB) * 100)}%` }));
+  if (st.diskTotalKB) parts.push(el('span', { textContent: `disk ${Math.round((st.diskUsedKB / st.diskTotalKB) * 100)}%` }));
+  if (st.uptimeSec != null) parts.push(el('span', { textContent: `up ${fmtUp(st.uptimeSec)}` }));
+  box.replaceChildren(...parts);
+  box.classList.remove('dim');
+}
+async function loadStats(hosts) {
+  await Promise.all(hosts.filter((h) => h.hasSecret).map(async (h) => {
+    const box = document.getElementById('stat-' + h.id);
+    if (!box) return;
+    try { renderStat(box, await api(`/api/hosts/${h.id}/stats`)); }
+    catch (e) { box.textContent = 'status unavailable'; box.classList.add('dim'); }
+  }));
+}
+$('#refreshStats').addEventListener('click', () => loadStats(hosts));
+setInterval(() => { if (!document.hidden && $('#home').classList.contains('active') && !$('#app').classList.contains('hidden')) loadStats(hosts); }, 30000);
+
+// ---- keep screen on during sessions ----
+let wakeLock = null;
+async function applyWakeLock() {
+  const inSession = [...sessions].some((s) => s.view.classList.contains('active'));
+  try {
+    if (prefs.keepAwake && inSession && navigator.wakeLock && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if ((!prefs.keepAwake || !inSession) && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) applyWakeLock(); });
+
 // ---- home lists ----
 let hosts = [], services = [];
 async function refresh() {
-  [hosts, services] = await Promise.all([api('/api/hosts'), api('/api/services')]);
+  const [hs, ss, st] = await Promise.all([api('/api/hosts'), api('/api/services'), api('/api/settings').catch(() => ({ displayName: '' }))]);
+  hosts = hs; services = ss; displayName = st.displayName || ''; greet();
   const hl = $('#hostList'); hl.replaceChildren();
   for (const h of hosts) {
     hl.append(el('div', { className: 'tile' },
       el('b', { textContent: h.name }),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}, vnc ${h.vncPort})` }),
+      el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: h.hasSecret ? 'checking status…' : 'Save the password (Edit) to see temperature, memory and more' }),
       el('div', { className: 'btns' },
         el('button', { textContent: 'Terminal', onclick: () => openTerminal(h) }),
         el('button', { textContent: 'Files', onclick: () => openFiles(h) }),
@@ -117,6 +181,7 @@ async function refresh() {
         el('button', { textContent: 'Remove', onclick: async () => { await api(`/api/services/${s.id}`, { method: 'DELETE' }); refresh(); } }),
       )));
   }
+  loadStats(hosts);
 }
 
 async function editHost(h = {}) {
@@ -161,6 +226,7 @@ function activate(sess) {
   });
   (sess ? sess.tab : homeTab).scrollIntoView({ inline: 'nearest', block: 'nearest' });
   sess?.focus?.();
+  applyWakeLock();
 }
 
 function addSession(label, view, impl) {
@@ -205,27 +271,34 @@ async function openTerminal(h) {
   const keys = el('div', { className: 'keybar' });
   view.append(holder, badge, keys);
 
-  const term = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: 'ui-monospace, Menlo, Consolas, monospace', theme: { background: '#000000' }, scrollback: 5000 });
+  const term = new Terminal({ cursorBlink: true, fontSize: prefs.fontSize, fontFamily: 'ui-monospace, Menlo, Consolas, monospace', theme: { background: '#000000' }, scrollback: 5000 });
   const fit = new FitAddon();
   term.loadAddon(fit); term.loadAddon(new WebLinksAddon());
 
-  const ws = new WebSocket(wsUrl('/ws/ssh', { hostId: h.id }));
-  ws.binaryType = 'arraybuffer';
+  let ws = null;
   const enc = new TextEncoder();
-  const sendResize = () => ws.readyState === 1 && ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+  const send = (s) => ws && ws.readyState === 1 && ws.send(enc.encode(s));
+  const sendResize = () => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+  const setFontSize = (n) => { term.options.fontSize = Math.min(28, Math.max(9, n)); fit.fit(); };
 
   const sess = addSession(h.name, view, {
     focus: () => requestAnimationFrame(() => { fit.fit(); term.focus(); }),
-    close: () => { try { ws.close(); } catch {} ro.disconnect(); term.dispose(); },
+    close: () => { try { ws?.close(); } catch {} ro.disconnect(); term.dispose(); },
+    setFontSize,
   });
   term.open(holder);
   fit.fit();
-  // On-screen keys for phones: Esc/Tab/arrows and a sticky Ctrl.
+
+  // On-screen keys for phones: Esc/Tab/arrows, a sticky Ctrl, Paste/Copy and text size.
   let ctrl = false;
   const ctrlBtn = el('button', { textContent: 'Ctrl', onclick: () => { ctrl = !ctrl; ctrlBtn.classList.toggle('on', ctrl); term.focus(); } });
-  const send = (s) => ws.readyState === 1 && ws.send(enc.encode(s));
   const key = (label, seq) => el('button', { textContent: label, onclick: () => { send(seq); term.focus(); } });
-  keys.append(key('Esc', '\x1b'), key('Tab', '\t'), ctrlBtn, key('↑', '\x1b[A'), key('↓', '\x1b[B'), key('←', '\x1b[D'), key('→', '\x1b[C'), key('|', '|'), key('~', '~'), key('-', '-'), key('/', '/'));
+  const act = (label, fn, title) => el('button', { textContent: label, title, onclick: async () => { try { await fn(); } catch {} term.focus(); } });
+  keys.append(key('Esc', '\x1b'), key('Tab', '\t'), ctrlBtn, key('↑', '\x1b[A'), key('↓', '\x1b[B'), key('←', '\x1b[D'), key('→', '\x1b[C'), key('|', '|'), key('~', '~'), key('-', '-'), key('/', '/'),
+    act('Paste', async () => send(await navigator.clipboard.readText()), 'Paste from clipboard'),
+    act('Copy', async () => { const t = term.getSelection(); if (t) await navigator.clipboard.writeText(t); }, 'Copy the selected text'),
+    act('A−', () => setFontSize(term.options.fontSize - 1), 'Smaller text'),
+    act('A+', () => setFontSize(term.options.fontSize + 1), 'Bigger text'));
   term.onData((d) => {
     if (ctrl && d.length === 1) { // sticky Ctrl from the key bar: letters become control codes
       const c = d.toUpperCase().charCodeAt(0);
@@ -238,16 +311,31 @@ async function openTerminal(h) {
   const ro = new ResizeObserver(() => { if (view.classList.contains('active')) fit.fit(); });
   ro.observe(holder);
 
-  ws.onopen = () => ws.send(JSON.stringify({ type: 'start', cols: term.cols, rows: term.rows, ...creds }));
-  ws.onmessage = (ev) => {
-    if (typeof ev.data === 'string') {
-      const m = JSON.parse(ev.data);
-      if (m.type === 'ready') { badge.textContent = 'connected'; setTimeout(() => badge.remove(), 1500); term.focus(); }
-      if (m.type === 'error') { badge.textContent = 'error'; term.write(`\r\n\x1b[31m${m.message}\x1b[0m\r\n`); }
-      if (m.type === 'closed') term.write('\r\n\x1b[33m[session closed]\x1b[0m\r\n');
-    } else term.write(new Uint8Array(ev.data));
-  };
-  ws.onclose = () => { badge.isConnected && (badge.textContent = 'disconnected'); };
+  // Connect (and reconnect, by tapping the badge when the link drops).
+  function connect() {
+    const sock = new WebSocket(wsUrl('/ws/ssh', { hostId: h.id }));
+    ws = sock;
+    sock.binaryType = 'arraybuffer';
+    badge.onclick = null; badge.classList.remove('tap');
+    if (!badge.isConnected) view.append(badge);
+    badge.textContent = 'connecting…';
+    sock.onopen = () => sock.send(JSON.stringify({ type: 'start', cols: term.cols, rows: term.rows, ...creds }));
+    sock.onmessage = (ev) => {
+      if (typeof ev.data === 'string') {
+        const m = JSON.parse(ev.data);
+        if (m.type === 'ready') { badge.textContent = 'connected'; setTimeout(() => { if (ws === sock && badge.textContent === 'connected') badge.remove(); }, 1500); term.focus(); }
+        if (m.type === 'error') { badge.textContent = 'error'; term.write(`\r\n\x1b[31m${m.message}\x1b[0m\r\n`); }
+        if (m.type === 'closed') term.write('\r\n\x1b[33m[session closed]\x1b[0m\r\n');
+      } else term.write(new Uint8Array(ev.data));
+    };
+    sock.onclose = () => {
+      if (ws !== sock) return;
+      if (!badge.isConnected) view.append(badge);
+      badge.textContent = '↻ Disconnected — tap to reconnect'; badge.classList.add('tap');
+      badge.onclick = () => { term.write('\r\n\x1b[33m[reconnecting…]\x1b[0m\r\n'); connect(); };
+    };
+  }
+  connect();
   return sess;
 }
 

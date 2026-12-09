@@ -69,3 +69,8 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 .updateinfo:empty{display:none}
 .uline.ok{color:var(--ok)}.uline.new{color:#ffd166;font-weight:600}.uline.bad{color:#ff6b81}
 .cmd{display:block;max-width:100%;overflow-x:auto;white-space:nowrap;background:#0c0e12;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;user-select:all}
+
+.greeting{font-size:24px;margin:2px 0 6px}
+.stat{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--fg)}.stat.dim{color:var(--dim)}
+.stat .warm{color:#ffd166}.stat .hot{color:#ff6b81;font-weight:700}
+.badge.tap{cursor:pointer;background:#e0344f;color:#fff;font-weight:600;padding:6px 12px;font-size:13px}
