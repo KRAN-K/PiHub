@@ -50,7 +50,12 @@ class MainActivity : ComponentActivity() {
         }
         setContentView(web)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (web.canGoBack()) web.goBack() else finish() }
+            // Let the page handle Back first (closes a dialog / returns from a tab to Home); on Home, leave the app.
+            override fun handleOnBackPressed() {
+                web.evaluateJavascript("(window.piHubBack ? window.piHubBack() : false)") { handled ->
+                    if (handled != "true") finish()
+                }
+            }
         })
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         else web.loadUrl(server())

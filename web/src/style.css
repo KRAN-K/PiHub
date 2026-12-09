@@ -58,3 +58,7 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 #logout,#server{min-height:44px;padding:0 14px;font-weight:600}
 
 .ver{color:var(--dim);white-space:nowrap;font-size:12px;padding:0 4px}
+
+.pwrow{display:flex;gap:6px}.pwrow input{flex:1;min-width:0}
+.reveal{min-width:64px;font-weight:600}
+#loginForm .pwrow{width:100%}

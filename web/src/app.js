@@ -46,6 +46,19 @@ $('#loginForm').addEventListener('submit', async (e) => {
 if (window.PiHubNative) { $('#server').classList.remove('hidden'); $('#server').onclick = () => window.PiHubNative.changeServer(); }
 $('#logout').addEventListener('click', () => { sessions.forEach((s) => s.close()); showLogin(); });
 
+// ---- show / hide password ----
+function revealable(input) {
+  const btn = el('button', { type: 'button', className: 'reveal', textContent: 'Show', title: 'Show or hide the password' });
+  btn.onclick = () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.textContent = show ? 'Hide' : 'Show';
+    input.focus();
+  };
+  return el('div', { className: 'pwrow' }, input, btn);
+}
+{ const pw = $('#pw'); const slot = document.createComment('pw'); pw.replaceWith(slot); slot.replaceWith(revealable(pw)); }
+
 // ---- dialogs ----
 function ask(title, fields, okLabel = 'Save') {
   return new Promise((resolve) => {
@@ -60,7 +73,7 @@ function ask(title, fields, okLabel = 'Save') {
       if (f.placeholder) input.placeholder = f.placeholder;
       if (f.autofocus) setTimeout(() => input.focus(), 50);
       inputs[f.name] = input;
-      form.append(el('label', { textContent: f.label }, input));
+      form.append(el('label', { textContent: f.label }, f.type === 'password' ? revealable(input) : input));
     }
     const cancel = el('button', { type: 'button', textContent: 'Cancel' });
     const ok = el('button', { className: 'primary', textContent: okLabel, type: 'submit' });
@@ -160,8 +173,20 @@ function addSession(label, view, impl) {
   $('#views').append(view);
   sessions.add(sess);
   activate(sess);
+  history.pushState({ pihub: 1 }, '');
   return sess;
 }
+
+// Back button: close a dialog, or go from a session tab back to Home. Returns true when it handled the press
+// (the Android app asks this before it closes; browsers use the history entry pushed in addSession).
+window.piHubBack = () => {
+  const dlg = $('#dlg');
+  if (dlg.open) { dlg.close(); return true; }
+  if (![...sessions].some((s) => s.view.classList.contains('active'))) return false;
+  activate(null);
+  return true;
+};
+window.addEventListener('popstate', () => { if (![...sessions].every((s) => !s.view.classList.contains('active'))) activate(null); });
 
 // ---- terminal ----
 async function openTerminal(h) {
