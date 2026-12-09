@@ -64,3 +64,8 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 #loginForm .pwrow{width:100%}
 
 .about{margin-top:28px;padding-top:12px;border-top:1px solid var(--line)}
+
+.updateinfo{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin-top:10px}
+.updateinfo:empty{display:none}
+.uline.ok{color:var(--ok)}.uline.new{color:#ffd166;font-weight:600}.uline.bad{color:#ff6b81}
+.cmd{display:block;max-width:100%;overflow-x:auto;white-space:nowrap;background:#0c0e12;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;user-select:all}

@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v1.4
+- Update information now appears right under the "Check for updates" button instead of in a pop-up.
+
 ## v1.3
 - "Check for updates" button on the Home screen. In the Android app it downloads the new APK from GitHub and starts the install (installs over the old app, same signing key). For the Pi it shows the update commands.
 
