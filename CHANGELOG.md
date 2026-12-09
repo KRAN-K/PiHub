@@ -14,3 +14,6 @@ Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node sc
 
 ## 0.1.x
 - First builds: SSH terminal, VNC, launcher, Chrome extension, Android WebView app.
+
+## Release process
+Everything is edited and built on GitHub. Pushing builds the APK. When the KEYSTORE_B64 and KEYSTORE_PASSWORD repository secrets exist, the APK is signed with the fixed key and published at https://github.com/KRAN-K/PiHub/releases as `PiHub-vX.Y.apk`; new versions then install over old ones. The signing key itself is never stored in the repository.

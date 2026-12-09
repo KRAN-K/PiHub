@@ -1,5 +1,7 @@
 name: Build APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write   # lets the build publish the APK as a GitHub Release
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -12,17 +14,18 @@ jobs:
       - name: Version
         id: ver
         run: echo "v=$(cat VERSION)" >> "$GITHUB_OUTPUT"
-      - name: Fixed signing key (if the secrets exist)
+      - name: Signing key (from repository secrets, never stored in the repo)
         env:
           KS_B64: ${{ secrets.KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
-          if [ -n "$KS_B64" ]; then
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
             echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/pihub.jks"
             echo "PIHUB_KEYSTORE=$RUNNER_TEMP/pihub.jks" >> "$GITHUB_ENV"
-            echo "PIHUB_KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "PIHUB_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
             echo "Using the fixed signing key"
           else
-            echo "::warning::No signing secrets set - APK is signed with a throwaway key and will not install over a previous version"
+            echo "::warning::KEYSTORE_B64 / KEYSTORE_PASSWORD secrets are missing - APK gets a throwaway key and will NOT be published"
           fi
       - run: gradle assembleDebug
         working-directory: android
@@ -32,3 +35,15 @@ jobs:
         with:
           name: PiHub-v${{ steps.ver.outputs.v }}-apk
           path: PiHub-v${{ steps.ver.outputs.v }}.apk
+      - name: Publish release (only when signed with the fixed key)
+        if: env.PIHUB_KEYSTORE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=v${{ steps.ver.outputs.v }}
+          FILE=PiHub-$TAG.apk
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --clobber
+          else
+            gh release create "$TAG" "$FILE" --title "Pi Hub $TAG" --notes "Pi Hub $TAG. Built from commit ${{ github.sha }}. See CHANGELOG.md."
+          fi
