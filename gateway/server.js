@@ -8,6 +8,8 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Client as SSHClient } from 'ssh2';
+import { EventEmitter } from 'node:events';
+import { probe, loginVeNCrypt, handshakeBrowser, failBrowser, reader } from './vnc.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8787);
@@ -281,6 +283,34 @@ app.post('/api/sftp/:sid/delete', auth, sftpAuth, (req, res) => {
   });
 });
 
+
+// ---------- VNC tickets ----------
+// Desktop sessions are opened in two steps so Linux-account logins never travel in a URL:
+// POST /api/vnc/open (credentials in the body) -> one-time ticket used on the WebSocket.
+const vncTickets = new Map(); // id -> {hostId, creds|null, exp}
+setInterval(() => { for (const [k, v] of vncTickets) if (v.exp < Date.now()) vncTickets.delete(k); }, 30_000).unref();
+
+app.post('/api/vnc/open', auth, async (req, res) => {
+  const b = req.body || {};
+  const host = cfg.hosts.find((h) => h.id === b.hostId);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  let types;
+  try { types = await probe(host.host, host.vncPort); }
+  catch { return res.status(502).json({ error: `Could not reach a VNC server at ${host.host}:${host.vncPort}. Is VNC enabled on that machine?` }); }
+  const login = !types.includes(1) && !types.includes(2) && types.includes(19); // wayvnc: account login over TLS
+  let creds = null;
+  if (login) {
+    try {
+      if (host.authType === 'password' && host.secret) creds = { user: host.username, pass: decrypt(host.secret) };
+      else if (b.password) creds = { user: String(b.username || host.username), pass: String(b.password) };
+    } catch { return res.status(500).json({ error: 'Could not decrypt saved credentials' }); }
+    if (!creds) return res.json({ mode: 'login', need: true, username: host.username || '' });
+  }
+  const ticket = crypto.randomBytes(16).toString('hex');
+  vncTickets.set(ticket, { hostId: host.id, creds, exp: Date.now() + 30_000 });
+  res.json({ mode: login ? 'login' : 'raw', ticket });
+});
+
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
 
 // ---------- websockets ----------
@@ -294,7 +324,12 @@ server.on('upgrade', (req, socket, head) => {
   const host = cfg.hosts.find((h) => h.id === url.searchParams.get('hostId'));
   if (!ok || !host) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
   if (url.pathname === '/ws/ssh') wssSSH.handleUpgrade(req, socket, head, (ws) => bridgeSSH(ws, host));
-  else if (url.pathname === '/ws/vnc') wssVNC.handleUpgrade(req, socket, head, (ws) => bridgeVNC(ws, host));
+  else if (url.pathname === '/ws/vnc') {
+    const t = vncTickets.get(url.searchParams.get('ticket'));
+    vncTickets.delete(url.searchParams.get('ticket')); // single use
+    if (!t || t.hostId !== host.id || t.exp < Date.now()) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
+    wssVNC.handleUpgrade(req, socket, head, (ws) => bridgeVNC(ws, host, t.creds));
+  }
   else { socket.write('HTTP/1.1 404 Not Found\r\n\r\n'); socket.destroy(); }
 });
 
@@ -339,13 +374,35 @@ function bridgeSSH(ws, host) {
   ws.on('close', () => { try { conn.end(); } catch {} });
 }
 
-function bridgeVNC(ws, host) {
-  const sock = net.connect(host.vncPort, host.host);
-  sock.on('data', (d) => ws.readyState === 1 && ws.send(d));
-  sock.on('close', () => ws.close());
-  sock.on('error', () => ws.close());
-  ws.on('message', (d) => sock.write(d));
-  ws.on('close', () => sock.destroy());
+async function bridgeVNC(ws, host, creds) {
+  if (!creds) { // plain relay: the browser client handles "no password" / VNC-password servers itself
+    const sock = net.connect(host.vncPort, host.host);
+    sock.on('data', (d) => ws.readyState === 1 && ws.send(d));
+    sock.on('close', () => ws.close());
+    sock.on('error', () => ws.close());
+    ws.on('message', (d) => sock.write(d));
+    ws.on('close', () => sock.destroy());
+    return;
+  }
+  const fake = new EventEmitter(); // lets the shared reader consume WebSocket messages
+  ws.on('message', (d) => fake.emit('data', Buffer.from(d)));
+  ws.on('close', () => fake.emit('close'));
+  let upstream;
+  try {
+    ({ sock: upstream } = await loginVeNCrypt(host.host, host.vncPort, creds.user, creds.pass));
+  } catch (e) { return failBrowser(ws, 'VNC login failed: ' + e.message); }
+  upstream.on('data', (d) => ws.readyState === 1 && ws.send(d));
+  upstream.on('close', () => ws.close());
+  upstream.on('error', () => ws.close());
+  ws.on('close', () => upstream.destroy());
+  try {
+    const rdr = reader(fake);
+    await handshakeBrowser(ws, rdr);
+    rdr.detach();
+    const leftover = rdr.rest();
+    if (leftover.length) upstream.write(leftover);
+    ws.on('message', (d) => upstream.write(d));
+  } catch { ws.close(); upstream.destroy(); }
 }
 
 server.listen(PORT, BIND, () => console.log(`Pi Hub gateway on http://${BIND}:${PORT}`));

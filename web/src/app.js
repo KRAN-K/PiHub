@@ -317,18 +317,33 @@ async function openFiles(h) {
 }
 
 // ---- desktop (VNC) ----
-function openDesktop(h) {
+async function openDesktop(h) {
+  let creds = {}, opened;
+  try {
+    for (;;) {
+      opened = await api('/api/vnc/open', { method: 'POST', body: { hostId: h.id, ...creds } });
+      if (!opened.need) break;
+      // wayvnc (Raspberry Pi OS default) signs in with the Pi account, same as SSH
+      creds = await ask(`Sign in to the desktop of ${h.name}`, [
+        { name: 'username', label: 'Pi username', value: opened.username || 'pi' },
+        { name: 'password', label: 'Password', type: 'password', autofocus: true },
+      ], 'Connect');
+      if (!creds) return;
+    }
+  } catch (e) { alert(e.message); return; }
+
   const view = el('section', { className: 'view session' });
   const holder = el('div', { className: 'vnc' });
   const badge = el('div', { className: 'badge', textContent: 'connecting…' });
   view.append(holder, badge);
   let rfb;
   const sess = addSession(`${h.name} (desktop)`, view, { close: () => { try { rfb?.disconnect(); } catch {} } });
-  rfb = new RFB(holder, wsUrl('/ws/vnc', { hostId: h.id }), { wsProtocols: ['binary'] });
+  rfb = new RFB(holder, wsUrl('/ws/vnc', { hostId: h.id, ticket: opened.ticket }), { wsProtocols: ['binary'] });
   rfb.scaleViewport = true;
   rfb.resizeSession = false;
   rfb.addEventListener('connect', () => { badge.textContent = 'connected'; setTimeout(() => badge.remove(), 1500); });
-  rfb.addEventListener('disconnect', (e) => { badge.isConnected || holder.append(badge); badge.textContent = e.detail.clean ? 'disconnected' : 'connection failed (is VNC enabled on the Pi?)'; });
+  rfb.addEventListener('securityfailure', (e) => { holder.append(badge); badge.textContent = e.detail.reason || 'login failed'; });
+  rfb.addEventListener('disconnect', (e) => { if (badge.textContent.startsWith('VNC login') || badge.textContent === 'login failed') return; holder.append(badge); badge.textContent = e.detail.clean ? 'disconnected' : 'connection failed'; });
   rfb.addEventListener('credentialsrequired', async () => {
     const r = await ask(`VNC password for ${h.name}`, [{ name: 'password', label: 'Password', type: 'password', autofocus: true }], 'Connect');
     if (r) rfb.sendCredentials({ password: r.password }); else rfb.disconnect();
