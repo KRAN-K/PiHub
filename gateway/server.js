@@ -311,7 +311,8 @@ app.post('/api/vnc/open', auth, async (req, res) => {
   res.json({ mode: login ? 'login' : 'raw', ticket });
 });
 
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+// Always revalidate (ETag makes this cheap) so phones and installed apps pick up updates right away.
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0, etag: true, setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
 
 // ---------- websockets ----------
 const server = createServer(app);
