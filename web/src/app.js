@@ -145,14 +145,15 @@ function activate(sess) {
     s.tab.classList.toggle('active', s === sess);
     s.view.classList.toggle('active', s === sess);
   });
+  (sess ? sess.tab : homeTab).scrollIntoView({ inline: 'nearest', block: 'nearest' });
   sess?.focus?.();
 }
 
 function addSession(label, view, impl) {
   const sess = { view, ...impl };
   sess.tab = el('button', { className: 'tab', onclick: () => activate(sess) },
-    el('span', { textContent: label }),
-    el('span', { className: 'x', textContent: '✕', onclick: (e) => { e.stopPropagation(); sess.close(); } }));
+    el('span', { className: 'label', textContent: label }),
+    el('span', { className: 'x', textContent: '✕', title: 'Close', role: 'button', 'aria-label': 'Close tab', onclick: (e) => { e.stopPropagation(); sess.close(); } }));
   const origClose = impl.close;
   sess.close = () => { origClose?.(); sess.tab.remove(); view.remove(); sessions.delete(sess); activate([...sessions].pop() || null); };
   tabs.append(sess.tab);

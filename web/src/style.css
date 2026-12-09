@@ -12,9 +12,6 @@ button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
 #app{display:flex;flex-direction:column;height:100%}
 header{display:flex;gap:8px;align-items:center;padding:6px 8px;background:var(--panel);border-bottom:1px solid var(--line);padding-top:max(6px,env(safe-area-inset-top))}
 nav{display:flex;gap:6px;overflow-x:auto;flex:1}
-.tab{white-space:nowrap;padding:6px 10px;border-radius:8px;border:1px solid transparent;background:transparent;display:flex;gap:8px;align-items:center}
-.tab.active{background:#20242d;border-color:var(--line)}
-.tab .x{color:var(--dim);padding:0 2px}
 main{flex:1;min-height:0;position:relative}
 .view{position:absolute;inset:0;display:none;overflow:auto}
 .view.active{display:block}
@@ -47,3 +44,15 @@ dialog::backdrop{background:#000a}
 .fsize{width:80px;text-align:right}.fdate{width:170px}
 .fact{display:flex;gap:4px}.fact button{padding:3px 8px}
 @media (max-width:640px){.fdate{display:none}}
+
+/* Tabs: clear, readable, big close buttons (phone friendly) */
+header{gap:6px;padding:6px 8px}
+nav{gap:6px;padding:2px 0;align-items:stretch}
+.tab{white-space:nowrap;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 6px 0 14px;border-radius:10px;border:1px solid #3a4150;background:#232834;color:#f2f4f8;font-weight:600;font-size:15px}
+.tab:not(:has(.x)){padding:0 16px}
+.tab.active{background:#e0344f;border-color:#e0344f;color:#fff}
+.tab .label{max-width:160px;overflow:hidden;text-overflow:ellipsis}
+.tab .x{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;background:#0003;color:inherit;font-size:16px;font-weight:700;opacity:.95}
+.tab:not(.active) .x{background:#ffffff14}
+.tab .x:hover,.tab .x:active{background:#0006}
+#logout,#server{min-height:44px;padding:0 14px;font-weight:600}
