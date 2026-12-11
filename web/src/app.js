@@ -188,7 +188,7 @@ async function showDetails(h) {
   let r;
   try { r = await api(`/api/hosts/${h.id}/details`); } catch (e) { r = { auto: null, meta: { location: h.location || '', notes: h.notes || '', driveNames: h.driveNames || {} }, reason: e.message }; }
   detailCache[h.id] = r;
-  const a = r.auto, kids = [el('h2', { textContent: h.name })];
+  const a = r.auto, kids = [el('h2', { className: 'htitle' }, hostIconEl(h), h.name, el('button', { type: 'button', className: 'linkbtn', textContent: '🎨 Change icon', onclick: () => pickIcon(h) }))];
   const row = (k, v) => v ? el('div', { className: 'kv' }, el('span', { textContent: k }), el('b', { textContent: v })) : null;
   if (a) {
     kids.push(el('div', { className: 'kvs' }, ...[
@@ -278,6 +278,63 @@ async function showDrive(h, d) {
   if (!dlg.open) dlg.showModal();
 }
 
+// ---- device icons: pick a ready-made one or upload your own picture ----
+const defaultEmoji = (h) => (h.os === 'android' ? '🤖' : h.os === 'windows' ? '🪟' : '🍓');
+const ICON_SETS = [
+  ['Computers', ['🍓', '🥧', '🖥', '💻', '🖧', '🗄', '🧠', '💾', '📡', '🔌', '🔋', '🛰']],
+  ['Devices', ['🤖', '🪟', '🐧', '📱', '📺', '🎮', '🕹', '📷', '🎵', '🔊', '🖨', '⌚']],
+  ['Places', ['🏠', '🏢', '🏭', '🔧', '🛠', '🔒', '🔑', '🚪', '🏫', '⛺', '🌲', '🚗']],
+  ['Fun', ['🦊', '🐱', '🐶', '🦉', '🐙', '🦄', '🐢', '🐝', '🌈', '⭐', '🔥', '❄️', '🚀', '⚡', '🍕', '☕', '🎯', '👑', '💎', '🧪']],
+];
+function hostIconEl(h, onclick) {
+  const ic = h.icon;
+  const box = el('span', { className: 'hicon', title: onclick ? 'Change icon' : '', role: onclick ? 'button' : undefined });
+  if (ic?.kind === 'image') box.append(el('img', { src: ic.value, alt: '' }));
+  else box.textContent = ic?.kind === 'emoji' ? ic.value : defaultEmoji(h);
+  if (onclick) box.onclick = onclick;
+  return box;
+}
+function fileToIcon(file) { // centre-crop to a 96x96 square, keep it tiny
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = c.height = 96;
+      const side = Math.min(img.width, img.height);
+      c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 96, 96);
+      URL.revokeObjectURL(url);
+      let out = c.toDataURL('image/png');
+      if (out.length > 40000) out = c.toDataURL('image/jpeg', 0.85);
+      out.length > 46000 ? reject(new Error('That picture is too detailed. Try a simpler one.')) : resolve(out);
+    };
+    img.onerror = () => reject(new Error('Could not read that picture'));
+    img.src = url;
+  });
+}
+async function pickIcon(h) {
+  const dlg = $('#dlg'), form = $('#dlgForm');
+  const set = async (body) => {
+    try { await api(`/api/hosts/${h.id}/icon`, { method: 'POST', body }); dlg.close(); refresh(); }
+    catch (e) { alert('Not saved: ' + e.message); }
+  };
+  const file = el('input', { type: 'file', accept: 'image/*', className: 'hidden' });
+  file.onchange = async () => {
+    if (!file.files[0]) return;
+    try { await set({ kind: 'image', value: await fileToIcon(file.files[0]) }); } catch (e) { alert(e.message); }
+  };
+  const kids = [el('h2', { textContent: `Icon for ${h.name}`, style: 'color:var(--fg)' }),
+    el('div', { className: 'iconprev' }, hostIconEl(h), el('small', { textContent: 'Pick one below, or use your own picture.', style: 'color:var(--dim)' }))];
+  for (const [title, list] of ICON_SETS) {
+    kids.push(el('small', { textContent: title, style: 'color:var(--dim);margin-top:4px' }),
+      el('div', { className: 'iconpick' }, ...list.map((e) => el('button', { type: 'button', textContent: e, onclick: () => set({ kind: 'emoji', value: e }) }))));
+  }
+  kids.push(file, el('div', { className: 'btns' },
+    el('button', { type: 'button', className: 'primary', textContent: '🖼 Upload my own picture', onclick: () => file.click() }),
+    el('button', { type: 'button', textContent: '↺ Reset', onclick: () => set({ kind: 'default' }) }),
+    el('button', { type: 'button', textContent: '✕ Close', onclick: () => dlg.close() })));
+  form.replaceChildren(...kids); form.onsubmit = (e) => e.preventDefault();
+  if (!dlg.open) dlg.showModal();
+}
+
 // ---- keep screen on during sessions ----
 let wakeLock = null;
 async function applyWakeLock() {
@@ -299,7 +356,7 @@ async function refresh() {
   const hl = $('#hostList'); hl.replaceChildren();
   for (const h of hosts) {
     hl.append(el('div', { className: 'tile' },
-      el('b', { textContent: (h.os === 'android' ? '🤖 ' : h.os === 'windows' ? '🪟 ' : '🍓 ') + h.name }),
+      el('b', { className: 'htitle' }, hostIconEl(h, () => pickIcon(h)), h.name),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
       el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: (h.os === 'android' || h.os === 'windows') ? '' : h.hasSecret ? 'checking status…' : 'Save the password (Edit) to see temperature, memory and more' }),

@@ -614,6 +614,25 @@ app.post('/api/hosts/:id/meta', auth, (req, res) => {
   res.json(metaOf(host));
 });
 
+// ---------- per-device icon (emoji or small uploaded picture) ----------
+app.post('/api/hosts/:id/icon', auth, (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  const b = req.body || {};
+  if (b.kind === 'default') delete host.icon;
+  else if (b.kind === 'emoji') {
+    const v = String(b.value || '').trim();
+    if (!v || [...v].length > 8 || /[<>&"'\s]/.test(v)) return res.status(400).json({ error: 'Pick a single emoji' });
+    host.icon = { kind: 'emoji', value: v };
+  } else if (b.kind === 'image') {
+    const v = String(b.value || '');
+    if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v) || v.length > 48_000) return res.status(400).json({ error: 'Picture must be a small PNG, JPEG or WebP' });
+    host.icon = { kind: 'image', value: v };
+  } else return res.status(400).json({ error: 'Unknown icon type' });
+  saveConfig(cfg);
+  res.json(host.icon || null);
+});
+
 // ---------- VNC tickets ----------
 // Desktop sessions are opened in two steps so Linux-account logins never travel in a URL:
 // POST /api/vnc/open (credentials in the body) -> one-time ticket used on the WebSocket.
