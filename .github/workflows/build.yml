@@ -31,6 +31,8 @@ jobs:
         run: |
           cd windows
           GOOS=windows GOARCH=amd64 go build -ldflags "-s -w" -o ../PiHub-Setup.exe .
+      - name: Package Chrome extension
+        run: (cd extension && zip -qr ../PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip .)
       - run: gradle assembleDebug
         working-directory: android
       - name: Name the APK with its version
@@ -47,7 +49,7 @@ jobs:
           TAG=v${{ steps.ver.outputs.v }}
           FILE=PiHub-$TAG.apk
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$FILE" install/Install-PiHub.desktop PiHub-Setup.exe --clobber
+            gh release upload "$TAG" "$FILE" install/Install-PiHub.desktop PiHub-Setup.exe PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip --clobber
           else
-            gh release create "$TAG" "$FILE" install/Install-PiHub.desktop PiHub-Setup.exe --title "Pi Hub $TAG" --notes "Pi Hub $TAG. Built from commit ${{ github.sha }}. See CHANGELOG.md."
+            gh release create "$TAG" "$FILE" install/Install-PiHub.desktop PiHub-Setup.exe PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip --title "Pi Hub $TAG" --notes "Pi Hub $TAG. Built from commit ${{ github.sha }}. See CHANGELOG.md."
           fi

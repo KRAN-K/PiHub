@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v1.8
+- Extension: when a newer version exists, a green "Update vX · Install" button appears in the popup. Click it (first time: choose the extension's folder once) and it downloads the new files into that folder and reloads itself.
+
 ## v1.7
 - Opening Pi Hub (app, browser or extension) checks for updates once; if there is one it offers "Update now" or "Next time I open it".
 - Install on new device: also download the Windows installer (PiHub-Setup.exe: Tailscale + SSH server + adds the PC) and the Android app (APK). Windows and Android hosts show Terminal and Files only.
