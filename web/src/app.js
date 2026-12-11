@@ -715,14 +715,16 @@ async function checkUpdates() {
       appUpdate = newer(parseVer(latest), parseVer(nativeVer));
       line(appUpdate ? `App: v${nativeVer} → ${latest} is available` : `App: v${nativeVer} is up to date ✓`, appUpdate ? 'new' : 'ok');
     }
-    let gw = null;
+    let gw = null, piBtnShown = false;
     try { gw = (await (await fetch('/api/version')).json()).gateway; } catch {}
     if (gw) {
       if (newer(parseVer(latest), parseVer(gw))) {
         line(`Pi (web + gateway, also used by the extension): v${gw} → ${latest} is available`, 'new');
         const manual = 'cd ~/pi-hub && git pull && (cd web && npm run build) && sudo systemctl restart pihub';
         const status = el('div', { className: 'uline dim' });
-        const upBtn = el('button', { className: 'primary', textContent: '⬇ Update Pi now', onclick: async () => {
+        const both = appUpdate && !!apk;
+        const upBtn = el('button', { className: 'primary', textContent: both ? '⬇ Update now (Pi, then app)' : '⬇ Update Pi now', onclick: async () => {
+          if (both) { try { sessionStorage.setItem('pihub.thenApp', apk.browser_download_url); } catch {} }
           upBtn.disabled = true; status.className = 'uline'; status.textContent = 'Updating the Pi… this takes about a minute. Keep this open.';
           try {
             const r = await api('/api/update-pi', { method: 'POST' });
@@ -746,9 +748,10 @@ async function checkUpdates() {
           }
         } });
         info.append(upBtn, status);
+        piBtnShown = true;
       } else line(`Pi (web + gateway): v${gw} is up to date ✓`, 'ok');
     }
-    if (appUpdate && apk) {
+    if (appUpdate && apk && !piBtnShown) {
       info.append(el('button', { className: 'primary', textContent: '⬇ Update app now', onclick: () => window.PiHubNative.installUpdate(apk.browser_download_url) }));
     }
   } catch (e) {
@@ -797,7 +800,13 @@ async function autoUpdateCheck() {
 function start() {
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   refresh().catch(() => {});
-  autoUpdateCheck();
+  // finish a combined "Update now": the Pi was updated and this page reloaded, so install the app next
+  let thenApp = null; try { thenApp = sessionStorage.getItem('pihub.thenApp'); sessionStorage.removeItem('pihub.thenApp'); } catch {}
+  const nv = window.PiHubNative?.version ? window.PiHubNative.version() : null;
+  const target = /download\/v?([\d.]+)\//.exec(thenApp || '')?.[1];
+  if (thenApp && window.PiHubNative?.installUpdate && nv && target && newer(parseVer(target), parseVer(nv))) {
+    activate(null); setTimeout(() => window.PiHubNative.installUpdate(thenApp), 1200);
+  } else autoUpdateCheck();
 }
 document.head.append(el('style', { textContent: xtermCss }));
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

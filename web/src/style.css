@@ -141,3 +141,8 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 
 .coffee-sm{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:9px 12px;border-radius:8px;border:1px solid #6b5a14;color:#f2d45c;text-decoration:none;font:inherit;background:#0c0e12}
 .coffee-sm:hover,.coffee-sm:active{border-color:#f2d45c;background:#1d1a0c}
+
+/* header never clips the Home tab on phones */
+.tab{flex:none}
+nav{min-width:0}
+@media (max-width:640px){header .ver{display:none}}

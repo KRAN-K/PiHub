@@ -1,6 +1,11 @@
 package app.pct.pihub
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
@@ -107,24 +112,48 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             return
         }
-        Toast.makeText(this, "Downloading update…", Toast.LENGTH_SHORT).show()
-        thread {
-            try {
-                val dir = File(cacheDir, "updates").apply { mkdirs() }
-                val out = File(dir, "PiHub-update.apk")
-                val conn = URL(url).openConnection() as HttpURLConnection
-                conn.connectTimeout = 15000; conn.readTimeout = 60000
-                conn.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
-                runOnUiThread {
-                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", out)
-                    startActivity(Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                    })
+        Toast.makeText(this, "Downloading update… watch the notification", Toast.LENGTH_LONG).show()
+        // The system download manager does the download: it survives this screen closing and uses the
+        // phone's own network settings (VPN, private DNS). If it cannot run, the phone's browser takes over.
+        try {
+            val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+            val dest = File(getExternalFilesDir(null), "PiHub-update.apk")
+            if (dest.exists()) dest.delete()
+            val id = dm.enqueue(
+                DownloadManager.Request(Uri.parse(url))
+                    .setTitle("Pi Hub update")
+                    .setDescription("Downloading the new version")
+                    .setMimeType("application/vnd.android.package-archive")
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationUri(Uri.fromFile(dest))
+            )
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    if (i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != id) return
+                    try { unregisterReceiver(this) } catch (_: Exception) {}
+                    var ok = false
+                    dm.query(DownloadManager.Query().setFilterById(id)).use { cur ->
+                        if (cur.moveToFirst()) ok = cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
+                    }
+                    if (ok && dest.exists()) installApk(dest) else openInBrowser(url, "The download did not finish")
                 }
-            } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this, "Update failed: ${e.message}", Toast.LENGTH_LONG).show() }
             }
+            ContextCompat.registerReceiver(this, receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_EXPORTED)
+        } catch (e: Exception) {
+            openInBrowser(url, "Could not start the download")
         }
+    }
+
+    private fun installApk(file: File) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        startActivity(Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+    }
+
+    private fun openInBrowser(url: String, why: String) {
+        Toast.makeText(this, "$why. Opening the download in your browser instead.", Toast.LENGTH_LONG).show()
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
     }
 }
