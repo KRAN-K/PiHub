@@ -140,10 +140,10 @@ function renderStat(box, st) {
   const parts = [];
   const t = st.tempC, lvl = t == null ? '' : t >= 75 ? 'hot' : t >= 65 ? 'warm' : 'ok';
   if (t != null) parts.push(el('span', { className: 'temp ' + lvl, textContent: `${lvl === 'hot' ? '🔥' : '🌡'} ${t.toFixed(0)}°C${lvl === 'hot' ? ' TOO HOT' : lvl === 'warm' ? ' warm' : ''}` }));
-  if (st.load?.[0] != null) parts.push(el('span', { textContent: `load ${st.load[0].toFixed(2)}` }));
-  if (st.memTotalMB) parts.push(el('span', { textContent: `RAM ${Math.round((st.memUsedMB / st.memTotalMB) * 100)}%` }));
-  if (st.diskTotalKB) parts.push(el('span', { textContent: `disk ${Math.round((st.diskUsedKB / st.diskTotalKB) * 100)}%` }));
-  if (st.uptimeSec != null) parts.push(el('span', { textContent: `up ${fmtUp(st.uptimeSec)}` }));
+  if (st.load?.[0] != null) parts.push(el('span', { textContent: `⚡ load ${st.load[0].toFixed(2)}` }));
+  if (st.memTotalMB) parts.push(el('span', { textContent: `🧠 RAM ${Math.round((st.memUsedMB / st.memTotalMB) * 100)}%` }));
+  if (st.diskTotalKB) parts.push(el('span', { textContent: `💽 disk ${Math.round((st.diskUsedKB / st.diskTotalKB) * 100)}%` }));
+  if (st.uptimeSec != null) parts.push(el('span', { textContent: `⏱ up ${fmtUp(st.uptimeSec)}` }));
   box.replaceChildren(...parts);
   if (lvl === 'hot') box.append(el('div', { className: 'hotmsg', textContent: `⚠ Running at ${t.toFixed(0)}°C. Check the fan and airflow, or shut it down. It slows itself down at 80°C.` }));
   box.closest('.tile')?.classList.toggle('hot-card', lvl === 'hot');
@@ -200,7 +200,7 @@ async function showDetails(h) {
   } else kids.push(el('small', { textContent: r.reason || 'No automatic details for this device.', style: 'color:var(--dim)' }));
   const driveInputs = {};
   if (a?.drives?.length) {
-    kids.push(el('h3', { textContent: 'Drives', style: 'margin:6px 0 0;font-size:15px' }));
+    kids.push(el('h3', { textContent: '💾 Drives', style: 'margin:6px 0 0;font-size:15px' }));
     for (const d of a.drives) {
       const u = driveUse(d);
       const input = el('input', { type: 'text', value: r.meta.driveNames?.[d.key] || '', placeholder: d.isBoot ? 'Boot drive' : 'Name this drive, e.g. Backup SSD' });
@@ -215,9 +215,9 @@ async function showDetails(h) {
   }
   const loc = el('input', { type: 'text', value: r.meta.location || '', placeholder: 'e.g. Downstairs, next to the router' });
   const notes = el('textarea', { rows: 4, value: r.meta.notes || '', placeholder: 'Anything you want to remember about this Pi' });
-  kids.push(el('label', { textContent: 'Location' }, loc), el('label', { textContent: 'Notes' }, notes));
-  const save = el('button', { className: 'primary', type: 'submit', textContent: 'Save' });
-  const close = el('button', { type: 'button', textContent: 'Close', onclick: () => dlg.close() });
+  kids.push(el('label', { textContent: '📍 Location' }, loc), el('label', { textContent: '📝 Notes' }, notes));
+  const save = el('button', { className: 'primary', type: 'submit', textContent: '💾 Save' });
+  const close = el('button', { type: 'button', textContent: '✕ Close', onclick: () => dlg.close() });
   kids.push(el('div', { className: 'btns' }, save, close));
   form.replaceChildren(...kids);
   form.onsubmit = async (e) => {
@@ -256,10 +256,10 @@ async function showDrive(h, d) {
       el('b', { textContent: p.label || p.name }),
       el('small', { textContent: [p.name, p.fstype || 'no filesystem', fmtBytes(p.size), p.mount ? `mounted at ${p.mount}` : 'not mounted'].join('  ·  ') }),
       ...(pct != null ? [bar(pct), el('small', { textContent: `${fmtBytes(p.used)} used of ${fmtBytes(p.total)} (${pct}%)` })] : []),
-      ...(p.mount ? [el('button', { type: 'button', textContent: 'Browse files here', onclick: () => { dlg.close(); openFiles(h, p.mount); } })] : []),
+      ...(p.mount ? [el('button', { type: 'button', textContent: '📁 Browse files here', onclick: () => { dlg.close(); openFiles(h, p.mount); } })] : []),
     ));
   }
-  kids.push(el('label', { textContent: 'Your name for this drive' }, nameIn), el('label', { textContent: 'Notes about this drive' }, noteIn));
+  kids.push(el('label', { textContent: '🏷 Your name for this drive' }, nameIn), el('label', { textContent: '📝 Notes about this drive' }, noteIn));
   const save = el('button', { className: 'primary', type: 'submit', textContent: 'Save' });
   kids.push(el('div', { className: 'btns' }, save,
     el('button', { type: 'button', textContent: '‹ All details', onclick: () => showDetails(h) }),
@@ -299,18 +299,18 @@ async function refresh() {
   const hl = $('#hostList'); hl.replaceChildren();
   for (const h of hosts) {
     hl.append(el('div', { className: 'tile' },
-      el('b', { textContent: h.name }),
+      el('b', { textContent: (h.os === 'android' ? '🤖 ' : h.os === 'windows' ? '🪟 ' : '🍓 ') + h.name }),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
       el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: (h.os === 'android' || h.os === 'windows') ? '' : h.hasSecret ? 'checking status…' : 'Save the password (Edit) to see temperature, memory and more' }),
       el('div', { className: 'stat drv', id: 'drv-' + h.id }),
       ...(h.notes ? [el('small', { textContent: h.notes.length > 90 ? h.notes.slice(0, 90) + '…' : h.notes, style: 'color:var(--dim)' })] : []),
       el('div', { className: 'btns' },
-        el('button', { textContent: 'Terminal', onclick: () => openTerminal(h) }),
-        el('button', { textContent: 'Files', onclick: () => openFiles(h) }),
-        ...(h.os === 'android' || h.os === 'windows' ? [] : [el('button', { textContent: 'Desktop', onclick: () => openDesktop(h) })]),
-        el('button', { textContent: 'Details', onclick: () => showDetails(h) }),
-        el('button', { textContent: 'Edit', onclick: () => editHost(h) }),
+        el('button', { textContent: '💻 Terminal', onclick: () => openTerminal(h) }),
+        el('button', { textContent: '📁 Files', onclick: () => openFiles(h) }),
+        ...(h.os === 'android' || h.os === 'windows' ? [] : [el('button', { textContent: '🖥 Desktop', onclick: () => openDesktop(h) })]),
+        el('button', { textContent: 'ℹ️ Details', onclick: () => showDetails(h) }),
+        el('button', { textContent: '✏️ Edit', onclick: () => editHost(h) }),
       )));
   }
   const sl = $('#serviceList'); sl.replaceChildren();
@@ -319,8 +319,8 @@ async function refresh() {
     sl.append(el('div', { className: 'tile' },
       el('b', { textContent: s.name }), el('small', { textContent: s.url }),
       el('div', { className: 'btns' },
-        el('button', { textContent: 'Open', onclick: () => window.open(s.url, '_blank', 'noopener') }),
-        el('button', { textContent: 'Remove', onclick: async () => { await api(`/api/services/${s.id}`, { method: 'DELETE' }); refresh(); } }),
+        el('button', { textContent: '🔗 Open', onclick: () => window.open(s.url, '_blank', 'noopener') }),
+        el('button', { textContent: '🗑 Remove', onclick: async () => { await api(`/api/services/${s.id}`, { method: 'DELETE' }); refresh(); } }),
       )));
   }
   loadStats(hosts);
@@ -373,7 +373,7 @@ $('#addService').onclick = async () => {
 // ---- sessions (tabs) ----
 const sessions = new Set();
 const tabs = $('#tabs');
-const homeTab = el('button', { className: 'tab active', textContent: 'Home', onclick: () => activate(null) });
+const homeTab = el('button', { className: 'tab active', textContent: '🏠 Home', onclick: () => activate(null) });
 tabs.append(homeTab);
 
 function activate(sess) {
@@ -440,7 +440,7 @@ async function openTerminal(h) {
   const sendResize = () => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
   const setFontSize = (n) => { term.options.fontSize = Math.min(28, Math.max(9, n)); fit.fit(); };
 
-  const sess = addSession(h.name, view, {
+  const sess = addSession('💻 ' + h.name, view, {
     focus: () => requestAnimationFrame(() => { fit.fit(); term.focus(); }),
     close: () => { try { ws?.close(); } catch {} ro.disconnect(); term.dispose(); },
     setFontSize,
@@ -503,6 +503,17 @@ const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixe
 const join = (dir, name) => (dir.endsWith('/') ? dir : dir + '/') + name;
 const parent = (p) => (p.replace(/\/+$/, '').split('/').slice(0, -1).join('/') || '/');
 
+const fileIcon = (n) => {
+  const e = (n.split('.').pop() || '').toLowerCase();
+  if (/^(png|jpe?g|gif|webp|bmp|svg|heic)$/.test(e)) return '🖼';
+  if (/^(mp4|mkv|mov|avi|webm)$/.test(e)) return '🎞';
+  if (/^(mp3|wav|flac|ogg|m4a)$/.test(e)) return '🎵';
+  if (/^(zip|tar|gz|tgz|7z|rar|xz|bz2)$/.test(e)) return '🗜';
+  if (e === 'pdf') return '📕';
+  if (/^(sh|py|js|mjs|json|yml|yaml|conf|service|c|h|html|css)$/.test(e)) return '📜';
+  if (/^(img|iso)$/.test(e)) return '💿';
+  return '📄';
+};
 async function openFiles(h, startPath) {
   let creds = {};
   if (h.authType === 'prompt') {
@@ -523,11 +534,11 @@ async function openFiles(h, startPath) {
   const status = el('small', { className: 'dim' });
   const fileInput = el('input', { type: 'file', multiple: true, className: 'hidden' });
   const bar = el('div', { className: 'fbar' },
-    el('button', { textContent: '↑ Up', onclick: () => go(parent(cwd)) }),
+    el('button', { textContent: '⬆ Up', onclick: () => go(parent(cwd)) }),
     pathInput,
-    el('button', { textContent: 'Refresh', onclick: () => go(cwd) }),
-    el('button', { textContent: 'New folder', onclick: newFolder }),
-    el('button', { textContent: 'Upload', onclick: () => fileInput.click() }),
+    el('button', { textContent: '🔄 Refresh', onclick: () => go(cwd) }),
+    el('button', { textContent: '📂 New folder', onclick: newFolder }),
+    el('button', { textContent: '⬆ Upload', onclick: () => fileInput.click() }),
     fileInput);
   view.append(bar, status, list);
   pathInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(pathInput.value); });
@@ -544,7 +555,7 @@ async function openFiles(h, startPath) {
   }
   function row(f) {
     const full = join(cwd, f.name);
-    const name = el('span', { className: 'fname', textContent: (f.dir ? '📁 ' : '📄 ') + f.name, onclick: () => (f.dir ? go(full) : download(full, f.name)) });
+    const name = el('span', { className: 'fname', textContent: (f.dir ? '📁 ' : fileIcon(f.name) + ' ') + f.name, onclick: () => (f.dir ? go(full) : download(full, f.name)) });
     return el('div', { className: 'frow' }, name,
       el('span', { className: 'dim fsize', textContent: f.dir ? '' : fmtSize(f.size) }),
       el('span', { className: 'dim fdate', textContent: f.mtime ? new Date(f.mtime).toLocaleString() : '' }),
@@ -586,7 +597,7 @@ async function openFiles(h, startPath) {
     fileInput.value = ''; go(cwd);
   });
 
-  addSession(`${h.name} (files)`, view, { close: () => { fetch(`/api/sftp/${sid}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }).catch(() => {}); } });
+  addSession(`📁 ${h.name} (files)`, view, { close: () => { fetch(`/api/sftp/${sid}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }).catch(() => {}); } });
   go(cwd);
 }
 
@@ -611,7 +622,7 @@ async function openDesktop(h) {
   const badge = el('div', { className: 'badge', textContent: 'connecting…' });
   view.append(holder, badge);
   let rfb;
-  const sess = addSession(`${h.name} (desktop)`, view, { close: () => { try { rfb?.disconnect(); } catch {} } });
+  const sess = addSession(`🖥 ${h.name} (desktop)`, view, { close: () => { try { rfb?.disconnect(); } catch {} } });
   rfb = new RFB(holder, wsUrl('/ws/vnc', { hostId: h.id, ticket: opened.ticket }), { wsProtocols: ['binary'] });
   rfb.scaleViewport = true;
   rfb.resizeSession = false;
@@ -654,7 +665,7 @@ async function checkUpdates() {
         line(`Pi (web + gateway, also used by the extension): v${gw} → ${latest} is available`, 'new');
         const manual = 'cd ~/pi-hub && git pull && (cd web && npm run build) && sudo systemctl restart pihub';
         const status = el('div', { className: 'uline dim' });
-        const upBtn = el('button', { className: 'primary', textContent: 'Update Pi now', onclick: async () => {
+        const upBtn = el('button', { className: 'primary', textContent: '⬇ Update Pi now', onclick: async () => {
           upBtn.disabled = true; status.className = 'uline'; status.textContent = 'Updating the Pi… this takes about a minute. Keep this open.';
           try {
             const r = await api('/api/update-pi', { method: 'POST' });
@@ -681,11 +692,11 @@ async function checkUpdates() {
       } else line(`Pi (web + gateway): v${gw} is up to date ✓`, 'ok');
     }
     if (appUpdate && apk) {
-      info.append(el('button', { className: 'primary', textContent: 'Update app now', onclick: () => window.PiHubNative.installUpdate(apk.browser_download_url) }));
+      info.append(el('button', { className: 'primary', textContent: '⬇ Update app now', onclick: () => window.PiHubNative.installUpdate(apk.browser_download_url) }));
     }
   } catch (e) {
     line(`Could not check for updates: ${e.message}. This needs internet access, not just Tailscale.`, 'bad');
-  } finally { btn.disabled = false; btn.textContent = 'Check for updates'; }
+  } finally { btn.disabled = false; btn.textContent = '🔄 Check for updates'; }
 }
 $('#checkUpdates').addEventListener('click', checkUpdates);
 
