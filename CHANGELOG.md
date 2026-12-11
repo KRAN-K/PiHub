@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.4
+- Added a "Buy me a coffee" link at the bottom of the home page (and in the README).
+
 ## v2.3
 - Tap an external drive on a Pi's card (or "Open" in Details) to see that drive on its own screen: capacity, free space, model, serial, partitions with usage bars, your own name and notes, and a button to browse its files.
 - Temperature is colour-coded: green under 65 C, orange from 65 C (warm), and red from 75 C. Red pulses, says TOO HOT, outlines the whole card and shows what to check.

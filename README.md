@@ -56,3 +56,7 @@ Recursive folder delete/download, multiple users, 2FA, tmux-style session persis
 ## Adding a new device
 On a new Raspberry Pi OS machine: `curl -fsSL https://raw.githubusercontent.com/KRAN-K/PiHub/main/install/pihub-pi.sh | bash`
 On Android (KonstaKANG build) in Termux: `curl -fsSL https://raw.githubusercontent.com/KRAN-K/PiHub/main/install/pihub-android.sh | bash`
+
+## Support
+
+Pi Hub is free. If it is useful to you, you can [buy me a coffee](https://buymeacoffee.com/whited).

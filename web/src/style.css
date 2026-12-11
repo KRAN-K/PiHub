@@ -127,3 +127,7 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 .tile.hot-card{border-color:#d6203b;box-shadow:0 0 0 1px #d6203b,0 0 18px #d6203b66}
 @keyframes hotpulse{0%,100%{box-shadow:0 0 0 0 #ff6b8199}50%{box-shadow:0 0 0 6px #ff6b8100}}
 @media (prefers-reduced-motion:reduce){.stat span.temp.hot{animation:none}}
+
+.coffee{display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:center;margin:22px 0 4px;padding:14px 16px;border-radius:12px;background:#ffdd00;color:#1a1400;text-decoration:none;border:1px solid #e6c700}
+.coffee span{grid-row:span 2;font-size:28px}.coffee b{font-size:16px}.coffee small{color:#4a3f00;font-size:13px;line-height:1.35}
+.coffee:hover,.coffee:active{background:#ffe94d}
