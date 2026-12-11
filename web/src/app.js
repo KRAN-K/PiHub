@@ -119,11 +119,17 @@ $('#openSettings').addEventListener('click', async () => {
 
 // ---- install on a new device ----
 const INSTALL_BASE = 'https://raw.githubusercontent.com/KRAN-K/PiHub/main/install';
-$('#addDevice').addEventListener('click', () => ask('Add a new device', [], 'Close',
+$('#addDevice').addEventListener('click', () => { const p = ask('Add a new device', [], 'Close',
   'Run ONE of these on the new device. It joins Tailscale, turns on SSH (and desktop sharing on a Pi), and adds itself here automatically.\n\n' +
   'Raspberry Pi OS (terminal):\ncurl -fsSL ' + INSTALL_BASE + '/pihub-pi.sh | bash\n\n' +
   'Android on a Pi (KonstaKANG build), in Termux:\ncurl -fsSL ' + INSTALL_BASE + '/pihub-android.sh | bash\n\n' +
-  'After it appears, tap Edit and save the password to see its temperature and memory.'));
+  'After it appears, tap Edit and save the password to see its temperature and memory.\n\nOr download an installer to copy onto the new device:');
+  const dl = (file, label) => el('a', { className: 'dl', href: '/install/' + file, download: file, textContent: label });
+  $('#dlgForm').insertBefore(el('div', { className: 'dls' },
+    dl('Install-PiHub.desktop', '⬇ Pi OS: Install-PiHub.desktop (double-click)'),
+    dl('pihub-pi.sh', '⬇ Pi OS: pihub-pi.sh'),
+    dl('pihub-android.sh', '⬇ Android (Termux): pihub-android.sh')), $('#dlgForm .btns'));
+  return p; });
 
 // ---- Pi status line on each saved host ----
 const fmtUp = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };

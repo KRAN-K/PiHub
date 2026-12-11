@@ -296,6 +296,17 @@ app.post('/api/sftp/:sid/delete', auth, sftpAuth, (req, res) => {
 
 
 
+
+// ---------- installer downloads (public scripts, no secrets) ----------
+const INSTALL_FILES = ['Install-PiHub.desktop', 'pihub-pi.sh', 'pihub-android.sh'];
+app.get('/install/:file', (req, res) => {
+  const f = req.params.file;
+  if (!INSTALL_FILES.includes(f)) return res.sendStatus(404);
+  res.setHeader('Content-Disposition', `attachment; filename="${f}"`);
+  res.type('text/plain');
+  res.sendFile(path.join(__dirname, '..', 'install', f), (err) => { if (err && !res.headersSent) res.sendStatus(404); });
+});
+
 // ---------- self-enrollment (new devices add themselves) ----------
 // The gateway listens on loopback and is only reachable through your Tailscale
 // route, so only devices on your tailnet can call this. A device may only register
