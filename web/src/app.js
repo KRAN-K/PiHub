@@ -60,7 +60,7 @@ function revealable(input) {
 { const pw = $('#pw'); const slot = document.createComment('pw'); pw.replaceWith(slot); slot.replaceWith(revealable(pw)); }
 
 // ---- dialogs ----
-function ask(title, fields, okLabel = 'Save', message = '') {
+function ask(title, fields, okLabel = 'Save', message = '', cancelLabel = 'Cancel') {
   return new Promise((resolve) => {
     const form = $('#dlgForm');
     form.replaceChildren(el('h2', { textContent: title }));
@@ -76,7 +76,7 @@ function ask(title, fields, okLabel = 'Save', message = '') {
       inputs[f.name] = input;
       form.append(el('label', { textContent: f.label }, f.type === 'password' ? revealable(input) : input));
     }
-    const cancel = el('button', { type: 'button', textContent: 'Cancel' });
+    const cancel = el('button', { type: 'button', textContent: cancelLabel });
     const ok = el('button', { className: 'primary', textContent: okLabel, type: 'submit' });
     form.append(el('div', { className: 'btns' }, ok, cancel));
     const dlg = $('#dlg');
@@ -562,6 +562,31 @@ async function checkUpdates() {
 }
 $('#checkUpdates').addEventListener('click', checkUpdates);
 
+
+// ---- automatic update check when the app is opened ----
+let autoChecked = false;
+async function autoUpdateCheck() {
+  if (autoChecked) return; autoChecked = true;
+  try {
+    const r = await fetch('https://api.github.com/repos/KRAN-K/PiHub/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) return;
+    const latest = (await r.json()).tag_name;
+    const nativeVer = window.PiHubNative?.version ? window.PiHubNative.version() : null;
+    let gw = null; try { gw = (await (await fetch('/api/version')).json()).gateway; } catch {}
+    const parts = [];
+    if (nativeVer && newer(parseVer(latest), parseVer(nativeVer))) parts.push(`Android app: v${nativeVer} → ${latest}`);
+    if (gw && newer(parseVer(latest), parseVer(gw))) parts.push(`Pi Hub on the Pi (also used by the browser extension): v${gw} → ${latest}`);
+    if (!parts.length) return;
+    const go = await ask('Update available', [], 'Update now',
+      `${parts.join('\n')}\n\nInstall it now, or leave it until the next time you open Pi Hub?`, 'Next time I open it');
+    if (!go) return;
+    activate(null);
+    await checkUpdates();
+    // start whatever the update panel offers: the Pi first (it reloads this page), then the app
+    for (const b of $('#updateInfo').querySelectorAll('button.primary')) { b.click(); await new Promise((ok) => setTimeout(ok, 500)); }
+  } catch {}
+}
+
 // ---- version ----
 (async () => {
   let text = `v${__WEB_VERSION__}`;
@@ -577,6 +602,7 @@ $('#checkUpdates').addEventListener('click', checkUpdates);
 function start() {
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   refresh().catch(() => {});
+  autoUpdateCheck();
 }
 document.head.append(el('style', { textContent: xtermCss }));
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
