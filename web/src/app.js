@@ -157,6 +157,73 @@ async function loadStats(hosts) {
 $('#refreshStats').addEventListener('click', () => loadStats(hosts));
 setInterval(() => { if (!document.hidden && $('#home').classList.contains('active') && !$('#app').classList.contains('hidden')) loadStats(hosts); }, 30000);
 
+// ---- Pi details: auto info, drives, your own names + notes ----
+const fmtBytes = (b) => b == null ? '?' : b >= 1e12 ? (b / 1e12).toFixed(1).replace(/\.0$/, '') + ' TB' : b >= 1e9 ? Math.round(b / 1e9) + ' GB' : Math.round(b / 1e6) + ' MB';
+const tranLabel = (d) => ({ usb: 'USB', nvme: 'NVMe', sd: 'SD card', sata: 'SATA', mmc: 'SD card' }[d.tran] || 'Drive');
+const driveUse = (d) => { // used / total across mounted partitions
+  let u = 0, t = 0; for (const p of d.parts) if (p.mount && p.total) { u += p.used; t += p.total; }
+  return t ? { used: u, total: t, pct: Math.round((u / t) * 100) } : null;
+};
+const driveTitle = (h, d) => h.driveNames?.[d.key] || (d.isBoot ? 'Boot drive' : (d.parts.find((p) => p.label)?.label || d.model || d.device));
+const detailCache = {};
+async function loadDetailLines(hs) {
+  await Promise.all(hs.map(async (h) => {
+    const box = document.getElementById('drv-' + h.id);
+    if (!box) return;
+    try {
+      const r = await api(`/api/hosts/${h.id}/details`);
+      detailCache[h.id] = r;
+      const ext = (r.auto?.drives || []).filter((d) => !d.isBoot);
+      box.replaceChildren(...ext.map((d) => { const u = driveUse(d); return el('span', { textContent: `💾 ${driveTitle({ ...h, driveNames: r.meta.driveNames }, d)} · ${fmtBytes(d.size)}${u ? ` · ${u.pct}% full` : ''}` }); }));
+    } catch { box.replaceChildren(); }
+  }));
+}
+async function showDetails(h) {
+  const dlg = $('#dlg'), form = $('#dlgForm');
+  form.replaceChildren(el('h2', { textContent: h.name }), el('small', { textContent: 'Loading details…', style: 'color:var(--dim)' }));
+  if (!dlg.open) dlg.showModal();
+  let r;
+  try { r = await api(`/api/hosts/${h.id}/details`); } catch (e) { r = { auto: null, meta: { location: h.location || '', notes: h.notes || '', driveNames: h.driveNames || {} }, reason: e.message }; }
+  detailCache[h.id] = r;
+  const a = r.auto, kids = [el('h2', { textContent: h.name })];
+  const row = (k, v) => v ? el('div', { className: 'kv' }, el('span', { textContent: k }), el('b', { textContent: v })) : null;
+  if (a) {
+    kids.push(el('div', { className: 'kvs' }, ...[
+      row('Model', a.model), row('Operating system', a.osName && a.osName !== (a.os || '').split(' (')[0] ? `${a.osName} · ${a.os}` : a.os), row('OS image', a.osImage), row('Kernel', a.kernel),
+      row('Processor', [a.cores && a.cores + ' cores', a.cpu].filter(Boolean).join(' · ')),
+      row('Memory', a.memTotalMB ? fmtBytes(a.memTotalMB * 1e6).replace(' GB', ' GB') : null),
+      row('Hostname', a.hostname), row('Addresses', a.ips.join('  ')), row('Tailscale', a.tailscaleIp),
+    ].filter(Boolean)));
+  } else kids.push(el('small', { textContent: r.reason || 'No automatic details for this device.', style: 'color:var(--dim)' }));
+  const driveInputs = {};
+  if (a?.drives?.length) {
+    kids.push(el('h3', { textContent: 'Drives', style: 'margin:6px 0 0;font-size:15px' }));
+    for (const d of a.drives) {
+      const u = driveUse(d);
+      const input = el('input', { type: 'text', value: r.meta.driveNames?.[d.key] || '', placeholder: d.isBoot ? 'Boot drive' : 'Name this drive, e.g. Backup SSD' });
+      driveInputs[d.key] = input;
+      kids.push(el('div', { className: 'drive' },
+        el('label', { textContent: `${d.isBoot ? 'Boot' : 'External'} · ${tranLabel(d)} · ${fmtBytes(d.size)}${d.model ? ' · ' + d.model : ''}` }, input),
+        el('small', { textContent: [d.device, d.serial && 'serial ' + d.serial, u && `${fmtBytes(u.used)} used of ${fmtBytes(u.total)} (${u.pct}%)`].filter(Boolean).join('  ·  ') }),
+        ...d.parts.map((p) => el('small', { className: 'part', textContent: `${p.label || p.name} · ${p.fstype || 'no filesystem'} · ${fmtBytes(p.size)}${p.mount ? ` · mounted at ${p.mount}` : ' · not mounted'}` })),
+      ));
+    }
+  }
+  const loc = el('input', { type: 'text', value: r.meta.location || '', placeholder: 'e.g. Downstairs, next to the router' });
+  const notes = el('textarea', { rows: 4, value: r.meta.notes || '', placeholder: 'Anything you want to remember about this Pi' });
+  kids.push(el('label', { textContent: 'Location' }, loc), el('label', { textContent: 'Notes' }, notes));
+  const save = el('button', { className: 'primary', type: 'submit', textContent: 'Save' });
+  const close = el('button', { type: 'button', textContent: 'Close', onclick: () => dlg.close() });
+  kids.push(el('div', { className: 'btns' }, save, close));
+  form.replaceChildren(...kids);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const driveNames = Object.fromEntries(Object.entries(driveInputs).map(([k, i]) => [k, i.value]).filter(([, v]) => v.trim()));
+    try { await api(`/api/hosts/${h.id}/meta`, { method: 'POST', body: { location: loc.value, notes: notes.value, driveNames } }); dlg.close(); refresh(); }
+    catch (err) { alert('Not saved: ' + err.message); }
+  };
+}
+
 // ---- keep screen on during sessions ----
 let wakeLock = null;
 async function applyWakeLock() {
@@ -180,11 +247,15 @@ async function refresh() {
     hl.append(el('div', { className: 'tile' },
       el('b', { textContent: h.name }),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
+      ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
       el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: (h.os === 'android' || h.os === 'windows') ? '' : h.hasSecret ? 'checking status…' : 'Save the password (Edit) to see temperature, memory and more' }),
+      el('div', { className: 'stat drv', id: 'drv-' + h.id }),
+      ...(h.notes ? [el('small', { textContent: h.notes.length > 90 ? h.notes.slice(0, 90) + '…' : h.notes, style: 'color:var(--dim)' })] : []),
       el('div', { className: 'btns' },
         el('button', { textContent: 'Terminal', onclick: () => openTerminal(h) }),
         el('button', { textContent: 'Files', onclick: () => openFiles(h) }),
         ...(h.os === 'android' || h.os === 'windows' ? [] : [el('button', { textContent: 'Desktop', onclick: () => openDesktop(h) })]),
+        el('button', { textContent: 'Details', onclick: () => showDetails(h) }),
         el('button', { textContent: 'Edit', onclick: () => editHost(h) }),
       )));
   }
@@ -199,6 +270,7 @@ async function refresh() {
       )));
   }
   loadStats(hosts);
+  loadDetailLines(hosts.filter((h) => h.hasSecret && h.os !== 'android' && h.os !== 'windows'));
 }
 
 async function editHost(h = {}) {

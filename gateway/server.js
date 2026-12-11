@@ -482,6 +482,132 @@ app.get('/api/hosts/:id/stats', auth, (req, res) => {
   try { conn.connect(opts); } catch (e) { finish(502, { error: e.message }); }
 });
 
+// ---------- Pi details (model, OS, drives) + user-editable meta ----------
+const DETAILS_CMD = [
+  'export LC_ALL=C',
+  'echo "@model"; (tr -d "\\0" </proc/device-tree/model 2>/dev/null || cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null); echo',
+  'echo "@os"; (. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")',
+  'echo "@osid"; (. /etc/os-release 2>/dev/null; echo "$NAME"; echo "$VERSION"; echo "$VERSION_ID")',
+  'echo "@rpi"; head -n1 /etc/rpi-issue 2>/dev/null',
+  'echo "@kernel"; uname -rm',
+  'echo "@cpu"; nproc; lscpu 2>/dev/null | sed -n "s/^Model name: *//p" | head -1',
+  'echo "@mem"; awk \'/MemTotal/{print $2}\' /proc/meminfo',
+  'echo "@ips"; hostname -I 2>/dev/null',
+  'echo "@ts"; tailscale ip -4 2>/dev/null | head -1',
+  'echo "@hostname"; hostname',
+  'echo "@lsblk"; lsblk -J -b -o NAME,TYPE,SIZE,MODEL,SERIAL,TRAN,FSTYPE,LABEL,UUID,MOUNTPOINT,RM 2>/dev/null',
+  'echo "@df"; df -kP 2>/dev/null',
+  'echo "@end"',
+].join('; ');
+
+function sections(out) {
+  const o = {}; let cur = null;
+  for (const line of out.split('\n')) {
+    const m = /^@(\w+)$/.exec(line);
+    if (m) { cur = m[1]; o[cur] = []; } else if (cur) o[cur].push(line);
+  }
+  for (const k of Object.keys(o)) o[k] = o[k].join('\n').trim();
+  return o;
+}
+
+function parseDetails(out) {
+  const sec = sections(out);
+  const num = (v) => { const x = Number(v); return Number.isFinite(x) ? x : null; };
+  const df = {};
+  for (const line of (sec.df || '').split('\n').slice(1)) {
+    const f = line.trim().split(/\s+/);
+    if (f.length >= 6) df[f.slice(5).join(' ')] = { total: num(f[1]) * 1024, used: num(f[2]) * 1024 };
+  }
+  const [cores, ...cpuRest] = (sec.cpu || '').split('\n');
+  const [idName, idVersion, idVersionId] = (sec.osid || '').split('\n');
+  const isRpi = /raspberry pi/i.test(sec.rpi || '') || /raspbian/i.test(idName || '');
+  const osName = isRpi ? 'Raspberry Pi OS' : (idName || '').trim();
+  const osVersion = (idVersion || idVersionId || '').trim();
+  const osImage = (/reference\s+(\S+)/i.exec(sec.rpi || '') || [])[1] || null;
+  let blocks = [];
+  try { blocks = JSON.parse(sec.lsblk || '{}').blockdevices || []; } catch {}
+  const flat = (d, out = []) => { for (const c of d.children || []) { out.push(c); flat(c, out); } return out; };
+  const mountOf = (p) => p.mountpoint || (Array.isArray(p.mountpoints) ? p.mountpoints.find(Boolean) : null) || null;
+  const drives = [];
+  for (const d of blocks) {
+    if (d.type !== 'disk' || /^(loop|zram|ram)/.test(d.name) || /boot\d$/.test(d.name) || num(d.size) < 64 * 1024 * 1024) continue;
+    const kids = flat(d);
+    const parts = (kids.length ? kids : [d]).filter((p) => p === d || p.type === 'part' || p.type === 'crypt' || p.type === 'lvm').map((p) => {
+      const mount = mountOf(p); const u = mount ? df[mount] : null;
+      return { name: p.name, label: p.label || null, fstype: p.fstype || null, size: num(p.size), mount, used: u?.used ?? null, total: u?.total ?? null };
+    });
+    const model = (d.model || '').trim() || null;
+    const tran = d.tran || (/^mmcblk/.test(d.name) ? 'sd' : /^nvme/.test(d.name) ? 'nvme' : null);
+    const serial = (d.serial || '').trim() || null;
+    const firstUuid = [d, ...kids].map((x) => x.uuid).find(Boolean);
+    drives.push({
+      key: serial || firstUuid || `${model || d.name}-${d.size}`,
+      device: '/dev/' + d.name, model, serial, tran, size: num(d.size),
+      removable: d.rm === true || d.rm === '1' || d.rm === 1,
+      isBoot: [d, ...kids].some((x) => mountOf(x) === '/' || mountOf(x) === '/boot/firmware'),
+      parts,
+    });
+  }
+  drives.sort((a, b) => (b.isBoot - a.isBoot) || a.device.localeCompare(b.device));
+  return {
+    model: sec.model || null, os: sec.os || null, osName: osName || null, osVersion: osVersion || null, osImage: osImage || null, kernel: sec.kernel || null,
+    cores: num(cores), cpu: cpuRest.join(' ').trim() || null, memTotalMB: sec.mem ? Math.round(num(sec.mem) / 1024) : null,
+    ips: (sec.ips || '').split(/\s+/).filter(Boolean), tailscaleIp: sec.ts || null, hostname: sec.hostname || null,
+    drives, at: Date.now(),
+  };
+}
+
+function runOnHost(host, cmd, ms = 12000) {
+  return new Promise((resolve, reject) => {
+    const opts = { host: host.host, port: host.sshPort, username: host.username, readyTimeout: 8000 };
+    try { if (host.authType === 'key') opts.privateKey = decrypt(host.secret); else opts.password = decrypt(host.secret); }
+    catch { return reject(new Error('Could not decrypt saved credentials')); }
+    const conn = new SSHClient(); let done = false;
+    const finish = (err, out) => { if (done) return; done = true; clearTimeout(timer); try { conn.end(); } catch {} err ? reject(err) : resolve(out); };
+    const timer = setTimeout(() => finish(new Error('Timed out')), ms);
+    conn.on('error', (e) => finish(e));
+    conn.on('ready', () => conn.exec(cmd, (err, stream) => {
+      if (err) return finish(err);
+      let out = ''; stream.on('data', (d) => { out += d; }); stream.on('close', () => finish(null, out));
+    }));
+    try { conn.connect(opts); } catch (e) { finish(e); }
+  });
+}
+
+const metaOf = (h) => ({ location: h.location || '', notes: h.notes || '', driveNames: h.driveNames || {} });
+const detailsCache = new Map(); // hostId -> {t, data}
+
+app.get('/api/hosts/:id/details', auth, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  const meta = metaOf(host);
+  if (host.os === 'android' || host.os === 'windows') return res.json({ auto: null, meta, reason: 'Automatic details are only available for Raspberry Pi / Linux devices.' });
+  if (host.authType === 'prompt' || !host.secret) return res.json({ auto: null, meta, reason: 'Save the password on this host (Edit) to see model, memory and drives.' });
+  const hit = detailsCache.get(host.id);
+  if (hit && Date.now() - hit.t < 30_000) return res.json({ auto: hit.data, meta });
+  try {
+    const data = parseDetails(await runOnHost(host, DETAILS_CMD));
+    detailsCache.set(host.id, { t: Date.now(), data });
+    res.json({ auto: data, meta });
+  } catch (e) { res.json({ auto: null, meta, reason: 'Could not reach the device: ' + e.message }); }
+});
+
+app.post('/api/hosts/:id/meta', auth, (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  const b = req.body || {};
+  const names = {};
+  for (const [k, v] of Object.entries(b.driveNames && typeof b.driveNames === 'object' ? b.driveNames : {}).slice(0, 24)) {
+    const name = String(v || '').trim().slice(0, 60);
+    if (name) names[String(k).slice(0, 80)] = name;
+  }
+  host.location = String(b.location || '').trim().slice(0, 80);
+  host.notes = String(b.notes || '').trim().slice(0, 1000);
+  host.driveNames = names;
+  saveConfig(cfg);
+  res.json(metaOf(host));
+});
+
 // ---------- VNC tickets ----------
 // Desktop sessions are opened in two steps so Linux-account logins never travel in a URL:
 // POST /api/vnc/open (credentials in the body) -> one-time ticket used on the WebSocket.

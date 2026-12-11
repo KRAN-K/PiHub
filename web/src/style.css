@@ -76,3 +76,7 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 .badge.tap{cursor:pointer;background:#e0344f;color:#fff;font-weight:600;padding:6px 12px;font-size:13px}
 
 .dls{display:flex;flex-direction:column;gap:8px}.dl{display:block;padding:10px 12px;background:#14171d;border:1px solid var(--line,#2a2f3a);border-radius:8px;color:var(--fg);text-decoration:none;font-size:14px}
+
+.kvs{display:flex;flex-direction:column;gap:4px;font-size:13px}.kv{display:flex;gap:10px}.kv span{color:var(--dim);min-width:112px}.kv b{font-weight:500;word-break:break-word}
+.drive{display:flex;flex-direction:column;gap:3px;padding:10px;background:#14171d;border:1px solid var(--line,#2a2f3a);border-radius:8px}.drive small{color:var(--dim);font-size:12px}.drive .part{padding-left:8px}
+.drv:empty{display:none}
