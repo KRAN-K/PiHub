@@ -128,9 +128,6 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 @keyframes hotpulse{0%,100%{box-shadow:0 0 0 0 #ff6b8199}50%{box-shadow:0 0 0 6px #ff6b8100}}
 @media (prefers-reduced-motion:reduce){.stat span.temp.hot{animation:none}}
 
-.coffee{display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:center;margin:22px 0 4px;padding:14px 16px;border-radius:12px;background:#ffdd00;color:#1a1400;text-decoration:none;border:1px solid #e6c700}
-.coffee span{grid-row:span 2;font-size:28px}.coffee b{font-size:16px}.coffee small{color:#4a3f00;font-size:13px;line-height:1.35}
-.coffee:hover,.coffee:active{background:#ffe94d}
 .tile .btns button{white-space:nowrap;padding:8px 4px;font-size:14px}
 
 .htitle{display:flex;align-items:center;gap:10px}
@@ -141,3 +138,6 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 .iconprev{display:flex;align-items:center;gap:12px}.iconprev .hicon{width:56px;height:56px;font-size:34px}
 .iconpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px}
 .iconpick button{font-size:24px;padding:6px 0;min-height:48px}.iconpick button:hover,.iconpick button:active{border-color:var(--acc);background:#2a2030}
+
+.coffee-sm{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:9px 12px;border-radius:8px;border:1px solid #6b5a14;color:#f2d45c;text-decoration:none;font:inherit;background:#0c0e12}
+.coffee-sm:hover,.coffee-sm:active{border-color:#f2d45c;background:#1d1a0c}

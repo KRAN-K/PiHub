@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.7
+- The "Buy me a coffee" link is now a small, quiet button at the bottom of the home page instead of a big card.
+
 ## v2.6
 - Change the icon of each device: tap its icon on the home page (or "Change icon" in Details) and pick from about 50 ready-made icons, or upload your own picture. Pictures are cropped square and shrunk automatically. "Reset" goes back to the default.
 
