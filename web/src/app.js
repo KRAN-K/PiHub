@@ -506,8 +506,33 @@ async function checkUpdates() {
     try { gw = (await (await fetch('/api/version')).json()).gateway; } catch {}
     if (gw) {
       if (newer(parseVer(latest), parseVer(gw))) {
-        line(`Pi (web + gateway): v${gw} → ${latest} is available. On the Pi run:`, 'new');
-        info.append(el('code', { className: 'cmd', textContent: 'cd ~/pi-hub && git pull && (cd web && npm run build) && sudo systemctl restart pihub' }));
+        line(`Pi (web + gateway, also used by the extension): v${gw} → ${latest} is available`, 'new');
+        const manual = 'cd ~/pi-hub && git pull && (cd web && npm run build) && sudo systemctl restart pihub';
+        const status = el('div', { className: 'uline dim' });
+        const upBtn = el('button', { className: 'primary', textContent: 'Update Pi now', onclick: async () => {
+          upBtn.disabled = true; status.className = 'uline'; status.textContent = 'Updating the Pi… this takes about a minute. Keep this open.';
+          try {
+            const r = await api('/api/update-pi', { method: 'POST' });
+            if (r.started === false && r.state !== 'running') throw new Error('Could not start');
+            for (let i = 0; i < 150; i++) {
+              await new Promise((ok) => setTimeout(ok, 2000));
+              let st; try { st = await api('/api/update-pi/status'); } catch { st = null; }
+              if (st?.state === 'failed') throw new Error(st.error || 'Update failed');
+              if (st?.state === 'restarting' || (!st && i > 2)) break;
+            }
+            status.textContent = 'Restarting the Pi Hub service…';
+            for (let i = 0; i < 60; i++) {
+              await new Promise((ok) => setTimeout(ok, 2000));
+              try { const v = (await (await fetch('/api/version', { cache: 'no-store' })).json()).gateway; if (v === latest.replace(/^v/, '')) { status.className = 'uline ok'; status.textContent = `Updated to ${latest}. Reloading…`; setTimeout(() => location.reload(), 1200); return; } } catch {}
+            }
+            throw new Error('The Pi did not come back on the new version. Try again in a minute.');
+          } catch (e) {
+            upBtn.disabled = false; status.className = 'uline bad';
+            status.textContent = /404|Not found/i.test(e.message) ? 'This older gateway cannot update itself yet. Run this once on the Pi, then the button will work from now on:' : `Update failed: ${e.message}`;
+            if (/404|Not found/i.test(e.message)) status.after(el('code', { className: 'cmd', textContent: manual }));
+          }
+        } });
+        info.append(upBtn, status);
       } else line(`Pi (web + gateway): v${gw} is up to date ✓`, 'ok');
     }
     if (appUpdate && apk) {

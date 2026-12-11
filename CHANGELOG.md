@@ -2,6 +2,7 @@
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
 ## v1.7
+- "Update Pi now" button under Check for updates: the Pi pulls the new version from GitHub, rebuilds, restarts and the page reloads. (The Pi must be on a version that has this once; update it manually one last time.)
 - Installers can be downloaded from the "Install on new device" dialog.
 - Double-click installer for Raspberry Pi OS: `Install-PiHub.desktop` (attached to each release).
 - Install on new devices: one command for Raspberry Pi OS (`install/pihub-pi.sh`) and one for Android on a Pi in Termux (`install/pihub-android.sh`). Each joins Tailscale, turns on SSH (plus VNC on a Pi OS), and adds itself to Pi Hub automatically. Pi OS also gets a "Pi Hub" shortcut.

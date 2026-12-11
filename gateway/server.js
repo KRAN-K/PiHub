@@ -2,6 +2,7 @@
 import express from 'express';
 import { createServer } from 'node:http';
 import net from 'node:net';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -306,6 +307,39 @@ app.get('/install/:file', (req, res) => {
   res.type('text/plain');
   res.sendFile(path.join(__dirname, '..', 'install', f), (err) => { if (err && !res.headersSent) res.sendStatus(404); });
 });
+
+
+// ---------- update the Pi from the app ----------
+// Runs a fixed list of commands (no user input) in the repo this gateway runs from,
+// then exits so systemd restarts it on the new code. Requires a signed-in session.
+const ROOT = path.resolve(__dirname, '..');
+let updateJob = { state: 'idle', log: '' };
+const runCmd = (cmd, args, cwd, timeout = 300000) => new Promise((resolve, reject) => {
+  const env = { ...process.env, PATH: `${path.dirname(process.execPath)}:${process.env.PATH || ''}`, CI: '1' };
+  execFile(cmd, args, { cwd, env, timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+    updateJob.log += `$ ${cmd} ${args.join(' ')}\n${stdout}${stderr}`.slice(-4000) + '\n';
+    updateJob.log = updateJob.log.slice(-6000);
+    err ? reject(new Error((stderr || err.message).toString().trim().split('\n').slice(-3).join(' '))) : resolve();
+  });
+});
+app.post('/api/update-pi', auth, (_req, res) => {
+  if (updateJob.state === 'running') return res.json({ started: false, state: 'running' });
+  if (!fs.existsSync(path.join(ROOT, '.git'))) return res.status(400).json({ error: 'This gateway was not installed from git, so it cannot update itself.' });
+  updateJob = { state: 'running', log: '', from: VERSION };
+  res.json({ started: true });
+  (async () => {
+    const npm = path.join(path.dirname(process.execPath), 'npm');
+    try {
+      await runCmd('git', ['pull', '--ff-only'], ROOT, 120000);
+      await runCmd(npm, ['install', '--omit=dev', '--no-audit', '--no-fund'], path.join(ROOT, 'gateway'));
+      await runCmd(npm, ['install', '--no-audit', '--no-fund'], path.join(ROOT, 'web'));
+      await runCmd(npm, ['run', 'build'], path.join(ROOT, 'web'));
+      updateJob.state = 'restarting';
+      setTimeout(() => process.exit(1), 1500); // systemd (Restart=on-failure) starts the new version
+    } catch (e) { updateJob.state = 'failed'; updateJob.error = e.message; }
+  })();
+});
+app.get('/api/update-pi/status', auth, (_req, res) => res.json({ state: updateJob.state, error: updateJob.error, log: updateJob.log }));
 
 // ---------- self-enrollment (new devices add themselves) ----------
 // The gateway listens on loopback and is only reachable through your Tailscale
