@@ -5,6 +5,7 @@ import net from 'node:net';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
@@ -340,6 +341,48 @@ app.post('/api/update-pi', auth, (_req, res) => {
   })();
 });
 app.get('/api/update-pi/status', auth, (_req, res) => res.json({ state: updateJob.state, error: updateJob.error, log: updateJob.log }));
+
+
+// ---------- rename the actual device ----------
+// Changes the OS hostname, the 127.0.1.1 line in /etc/hosts and the Tailscale machine name.
+// Needs a saved password (used for sudo). Refused for the machine running this gateway,
+// because its Tailscale name is part of the address you open Pi Hub with.
+const isGatewayHost = (h) => {
+  const a = h.host.toLowerCase();
+  if (['127.0.0.1', 'localhost', '::1', os.hostname().toLowerCase()].includes(a)) return true;
+  return Object.values(os.networkInterfaces()).flat().some((i) => i && i.address === a);
+};
+app.post('/api/hosts/:id/rename', auth, (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  const name = String(req.body?.newName || '').trim().toLowerCase();
+  if (req.body?.confirm !== true) return res.status(400).json({ error: 'Tick the confirmation box first' });
+  if (!/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(name)) return res.status(400).json({ error: 'Use letters, numbers and dashes only (no spaces), up to 32 characters' });
+  if (isGatewayHost(host)) return res.status(400).json({ error: 'This is the Pi that runs Pi Hub. Renaming it would change the address you open Pi Hub with, so it is blocked here.' });
+  if (host.authType !== 'password' || !host.secret) return res.status(400).json({ error: 'Save this host\'s password first (the rename needs sudo)' });
+  let pw; try { pw = decrypt(host.secret); } catch { return res.status(500).json({ error: 'Could not decrypt saved credentials' }); }
+  const script = `OLD=$(hostname); hostnamectl set-hostname ${name} && ` +
+    `{ if grep -q '^127.0.1.1' /etc/hosts; then sed -i 's/^127\\.0\\.1\\.1.*/127.0.1.1\\t${name}/' /etc/hosts; else echo '127.0.1.1 ${name}' >> /etc/hosts; fi; } && ` +
+    `{ if command -v tailscale >/dev/null 2>&1; then tailscale set --hostname=${name}; fi; } && echo "RENAMED $OLD ${name}"`;
+  const cmd = `sudo -S -p '' sh -c ${JSON.stringify(script)}`.replace(/\$/g, '\\$').replace(/\\\$\(hostname\)/, '\\$(hostname)');
+  const conn = new SSHClient();
+  let done = false;
+  const finish = (code, body) => { if (done) return; done = true; clearTimeout(timer); try { conn.end(); } catch {} res.status(code).json(body); };
+  const timer = setTimeout(() => finish(504, { error: 'Timed out' }), 30000);
+  conn.on('error', (e) => finish(502, { error: e.message }));
+  conn.on('ready', () => conn.exec(cmd, (err, stream) => {
+    if (err) return finish(502, { error: err.message });
+    let out = '', errOut = '';
+    stream.on('data', (d) => { out += d; });
+    stream.stderr.on('data', (d) => { errOut += d; });
+    stream.on('close', (code) => {
+      if (code === 0 && out.includes('RENAMED')) { statsCache.delete(host.id); finish(200, { ok: true, newName: name }); }
+      else finish(500, { error: (errOut || out || 'The rename did not complete').toString().trim().split('\n').slice(-2).join(' ') });
+    });
+    stream.write(pw + '\n');
+  }));
+  try { conn.connect({ host: host.host, port: host.sshPort, username: host.username, password: pw, readyTimeout: 10000 }); } catch (e) { finish(502, { error: e.message }); }
+});
 
 // ---------- self-enrollment (new devices add themselves) ----------
 // The gateway listens on loopback and is only reachable through your Tailscale

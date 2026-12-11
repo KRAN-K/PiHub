@@ -70,7 +70,7 @@ function ask(title, fields, okLabel = 'Save', message = '') {
       const input = f.options
         ? el('select', {}, f.options.map(([v, l]) => el('option', { value: v, textContent: l })))
         : f.multiline ? el('textarea', { rows: 6 }) : el('input', { type: f.type || 'text' });
-      input.value = f.value ?? '';
+      if (f.type === 'checkbox') input.checked = !!f.value; else input.value = f.value ?? '';
       if (f.placeholder) input.placeholder = f.placeholder;
       if (f.autofocus) setTimeout(() => input.focus(), 50);
       inputs[f.name] = input;
@@ -84,7 +84,7 @@ function ask(title, fields, okLabel = 'Save', message = '') {
     form.onsubmit = (e) => {
       e.preventDefault();
       dlg.close();
-      resolve(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value])));
+      resolve(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.type === 'checkbox' ? i.checked : i.value])));
     };
     dlg.oncancel = () => resolve(null);
     dlg.showModal();
@@ -208,12 +208,28 @@ async function editHost(h = {}) {
     { name: 'authType', label: 'Credentials', value: h.authType || 'prompt', options: [['prompt', 'Ask every time'], ['password', 'Save password (encrypted)'], ['key', 'Save private key (encrypted)']] },
     { name: 'secretPw', label: 'Password to save (only if "Save password"; blank keeps the saved one)', type: 'password' },
     { name: 'secretKey', label: 'Private key to save (only if "Save private key")', multiline: true },
+    ...(h.id && h.authType === 'password' ? [
+      { name: 'renameOn', label: 'Advanced: also rename the actual device (hostname + Tailscale name). Tick to enable.', type: 'checkbox', value: false },
+      { name: 'newDeviceName', label: 'New device name (letters, numbers and dashes, no spaces)', placeholder: 'pi16-office' },
+    ] : []),
   ]);
   if (!r) return;
-  const { secretPw, secretKey, ...rest } = r;
+  const { secretPw, secretKey, renameOn, newDeviceName, ...rest } = r;
   const secret = rest.authType === 'key' ? secretKey : rest.authType === 'password' ? secretPw : '';
-  try { await api('/api/hosts', { method: 'POST', body: { ...rest, secret, id: h.id } }); refresh(); }
-  catch (e) { alert('Not saved: ' + e.message); editHost({ ...h, ...rest }); }
+  try { await api('/api/hosts', { method: 'POST', body: { ...rest, secret, id: h.id } }); }
+  catch (e) { alert('Not saved: ' + e.message); editHost({ ...h, ...rest }); return; }
+  if (renameOn) {
+    const nn = String(newDeviceName || '').trim().toLowerCase();
+    const sure = nn && await ask('Rename the actual device?', [
+      { name: 'ok', label: `Yes, rename this device to "${nn}"`, type: 'checkbox', value: false },
+    ], 'Rename now',
+      `This changes the real name of the device (its hostname and its Tailscale name). Pi Hub keeps working because it connects by address. Anything else that uses the old name, such as bookmarks, SSH shortcuts on other computers or saved links, will need the new name.\n\nTip: the old name stops working in Tailscale right away.`);
+    if (sure?.ok) {
+      try { await api(`/api/hosts/${h.id}/rename`, { method: 'POST', body: { newName: nn, confirm: true } }); await ask('Renamed', [], 'OK', `Done. The device is now called "${nn}". Its label in Pi Hub is unchanged; tap Edit if you want the label to match.`); }
+      catch (e) { await ask('Rename failed', [], 'OK', e.message); }
+    }
+  }
+  refresh();
 }
 $('#addHost').onclick = () => editHost();
 $('#addService').onclick = async () => {
