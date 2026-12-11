@@ -51,3 +51,8 @@ Debug builds are signed with a throwaway key; for updates-in-place later, add a 
 
 ## Not built yet
 Recursive folder delete/download, multiple users, 2FA, tmux-style session persistence across reconnects.
+
+
+## Adding a new device
+On a new Raspberry Pi OS machine: `curl -fsSL https://raw.githubusercontent.com/KRAN-K/PiHub/main/install/pihub-pi.sh | bash`
+On Android (KonstaKANG build) in Termux: `curl -fsSL https://raw.githubusercontent.com/KRAN-K/PiHub/main/install/pihub-android.sh | bash`

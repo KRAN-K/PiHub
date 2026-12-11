@@ -117,6 +117,14 @@ $('#openSettings').addEventListener('click', async () => {
   sessions.forEach((s) => s.setFontSize?.(prefs.fontSize));
 });
 
+// ---- install on a new device ----
+const INSTALL_BASE = 'https://raw.githubusercontent.com/KRAN-K/PiHub/main/install';
+$('#addDevice').addEventListener('click', () => ask('Add a new device', [], 'Close',
+  'Run ONE of these on the new device. It joins Tailscale, turns on SSH (and desktop sharing on a Pi), and adds itself here automatically.\n\n' +
+  'Raspberry Pi OS (terminal):\ncurl -fsSL ' + INSTALL_BASE + '/pihub-pi.sh | bash\n\n' +
+  'Android on a Pi (KonstaKANG build), in Termux:\ncurl -fsSL ' + INSTALL_BASE + '/pihub-android.sh | bash\n\n' +
+  'After it appears, tap Edit and save the password to see its temperature and memory.'));
+
 // ---- Pi status line on each saved host ----
 const fmtUp = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
 function renderStat(box, st) {
@@ -162,12 +170,12 @@ async function refresh() {
   for (const h of hosts) {
     hl.append(el('div', { className: 'tile' },
       el('b', { textContent: h.name }),
-      el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}, vnc ${h.vncPort})` }),
+      el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : ', vnc ' + h.vncPort})` }),
       el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: h.hasSecret ? 'checking status…' : 'Save the password (Edit) to see temperature, memory and more' }),
       el('div', { className: 'btns' },
         el('button', { textContent: 'Terminal', onclick: () => openTerminal(h) }),
         el('button', { textContent: 'Files', onclick: () => openFiles(h) }),
-        el('button', { textContent: 'Desktop', onclick: () => openDesktop(h) }),
+        ...(h.os === 'android' ? [] : [el('button', { textContent: 'Desktop', onclick: () => openDesktop(h) })]),
         el('button', { textContent: 'Edit', onclick: () => editHost(h) }),
       )));
   }

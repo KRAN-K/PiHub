@@ -295,6 +295,45 @@ app.post('/api/sftp/:sid/delete', auth, sftpAuth, (req, res) => {
 
 
 
+
+// ---------- self-enrollment (new devices add themselves) ----------
+// The gateway listens on loopback and is only reachable through your Tailscale
+// route, so only devices on your tailnet can call this. A device may only register
+// its own Tailscale address, and no credentials are stored: you save the password
+// later with Edit if you want the status line.
+const isTailnetV4 = (a) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(a);
+let enrollTimes = [];
+app.post('/api/enroll', (req, res) => {
+  const now = Date.now();
+  enrollTimes = enrollTimes.filter((t) => now - t < 60000);
+  if (enrollTimes.length >= 20) return res.status(429).json({ error: 'Too many requests' });
+  enrollTimes.push(now);
+  const b = req.body || {};
+  const host = String(b.host || '').trim();
+  if (!isTailnetV4(host)) return res.status(400).json({ error: 'host must be a Tailscale address (100.x.x.x)' });
+  const caller = String(req.ip || '').replace(/^::ffff:/, '');
+  if (isTailnetV4(caller) && caller !== host) return res.status(403).json({ error: 'A device can only add itself' });
+  const os = ['pi', 'android'].includes(b.os) ? b.os : 'pi';
+  const clean = (v, n) => String(v || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
+  let rec = cfg.hosts.find((h) => h.host === host);
+  const isNew = !rec;
+  if (isNew) {
+    if (cfg.hosts.length >= 50) return res.status(400).json({ error: 'Too many hosts' });
+    rec = { id: slug(), authType: 'prompt' };
+    cfg.hosts.push(rec);
+  }
+  Object.assign(rec, {
+    name: isNew ? clean(b.name, 60) || host : rec.name,
+    host,
+    sshPort: Number(b.sshPort) || rec.sshPort || 22,
+    vncPort: Number(b.vncPort) || rec.vncPort || 5900,
+    username: clean(b.username, 64) || rec.username || '',
+    os,
+  });
+  saveConfig(cfg);
+  res.json({ ok: true, added: isNew, name: rec.name });
+});
+
 // ---------- settings + host status ----------
 app.get('/api/settings', auth, (_req, res) => res.json(cfg.settings));
 app.post('/api/settings', auth, (req, res) => {
