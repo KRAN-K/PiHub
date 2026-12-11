@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v1.9
+- PiHub-Setup.exe now has the Pi Hub icon. The Install dialog also shows a PowerShell one-liner for Windows that avoids the SmartScreen warning (the .exe is unsigned).
+
 ## v1.8
 - Extension: when a newer version exists, a green "Update vX · Install" button appears in the popup. Click it (first time: choose the extension's folder once) and it downloads the new files into that folder and reloads itself.
 

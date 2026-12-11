@@ -123,6 +123,7 @@ $('#addDevice').addEventListener('click', () => { const p = ask('Add a new devic
   'On a Windows PC, run PiHub-Setup.exe (below). Otherwise run ONE of these on the new device. It joins Tailscale, turns on SSH (and desktop sharing on a Pi), and adds itself here automatically.\n\n' +
   'Raspberry Pi OS (terminal):\ncurl -fsSL ' + INSTALL_BASE + '/pihub-pi.sh | bash\n\n' +
   'Android on a Pi (KonstaKANG build), in Termux:\ncurl -fsSL ' + INSTALL_BASE + '/pihub-android.sh | bash\n\n' +
+  'Windows without the "protected your PC" warning: open PowerShell and paste this one line (the downloaded .exe is unsigned, so Windows warns about it):\nirm ' + 'https://raw.githubusercontent.com/KRAN-K/PiHub/main/windows/install.ps1 -OutFile "$env:TEMP\\pihub-install.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\\pihub-install.ps1"\n\n' +
   'After it appears, tap Edit and save the password to see its temperature and memory.\n\nOr download an installer to copy onto the new device:');
   const dl = (file, label) => el('a', { className: 'dl', href: '/install/' + file, download: file, textContent: label });
   $('#dlgForm').insertBefore(el('div', { className: 'dls' },

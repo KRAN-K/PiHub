@@ -6,7 +6,7 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 if (-not $admin) {
   Write-Host 'Asking for administrator permission...'
   $copy = Join-Path $env:TEMP 'pihub-install.ps1'   # the original is deleted when the .exe exits
-  Copy-Item $PSCommandPath $copy -Force
+  if ($PSCommandPath -ne $copy) { Copy-Item $PSCommandPath $copy -Force }
   Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$copy`""
   exit
 }
