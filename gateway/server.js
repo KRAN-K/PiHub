@@ -574,7 +574,7 @@ function runOnHost(host, cmd, ms = 12000) {
   });
 }
 
-const metaOf = (h) => ({ location: h.location || '', notes: h.notes || '', driveNames: h.driveNames || {} });
+const metaOf = (h) => ({ location: h.location || '', notes: h.notes || '', driveNames: h.driveNames || {}, driveNotes: h.driveNotes || {} });
 const detailsCache = new Map(); // hostId -> {t, data}
 
 app.get('/api/hosts/:id/details', auth, async (req, res) => {
@@ -601,6 +601,12 @@ app.post('/api/hosts/:id/meta', auth, (req, res) => {
     const name = String(v || '').trim().slice(0, 60);
     if (name) names[String(k).slice(0, 80)] = name;
   }
+  const dnotes = {};
+  for (const [k, v] of Object.entries(b.driveNotes && typeof b.driveNotes === 'object' ? b.driveNotes : {}).slice(0, 24)) {
+    const t = String(v || '').trim().slice(0, 500);
+    if (t) dnotes[String(k).slice(0, 80)] = t;
+  }
+  host.driveNotes = dnotes;
   host.location = String(b.location || '').trim().slice(0, 80);
   host.notes = String(b.notes || '').trim().slice(0, 1000);
   host.driveNames = names;

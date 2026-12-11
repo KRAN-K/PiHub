@@ -138,12 +138,15 @@ $('#addDevice').addEventListener('click', () => { const p = ask('Add a new devic
 const fmtUp = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
 function renderStat(box, st) {
   const parts = [];
-  if (st.tempC != null) parts.push(el('span', { className: st.tempC >= 75 ? 'hot' : st.tempC >= 65 ? 'warm' : '', textContent: `🌡 ${st.tempC.toFixed(0)}°C` }));
+  const t = st.tempC, lvl = t == null ? '' : t >= 75 ? 'hot' : t >= 65 ? 'warm' : 'ok';
+  if (t != null) parts.push(el('span', { className: 'temp ' + lvl, textContent: `${lvl === 'hot' ? '🔥' : '🌡'} ${t.toFixed(0)}°C${lvl === 'hot' ? ' TOO HOT' : lvl === 'warm' ? ' warm' : ''}` }));
   if (st.load?.[0] != null) parts.push(el('span', { textContent: `load ${st.load[0].toFixed(2)}` }));
   if (st.memTotalMB) parts.push(el('span', { textContent: `RAM ${Math.round((st.memUsedMB / st.memTotalMB) * 100)}%` }));
   if (st.diskTotalKB) parts.push(el('span', { textContent: `disk ${Math.round((st.diskUsedKB / st.diskTotalKB) * 100)}%` }));
   if (st.uptimeSec != null) parts.push(el('span', { textContent: `up ${fmtUp(st.uptimeSec)}` }));
   box.replaceChildren(...parts);
+  if (lvl === 'hot') box.append(el('div', { className: 'hotmsg', textContent: `⚠ Running at ${t.toFixed(0)}°C. Check the fan and airflow, or shut it down. It slows itself down at 80°C.` }));
+  box.closest('.tile')?.classList.toggle('hot-card', lvl === 'hot');
   box.classList.remove('dim');
 }
 async function loadStats(hosts) {
@@ -174,7 +177,7 @@ async function loadDetailLines(hs) {
       const r = await api(`/api/hosts/${h.id}/details`);
       detailCache[h.id] = r;
       const ext = (r.auto?.drives || []).filter((d) => !d.isBoot);
-      box.replaceChildren(...ext.map((d) => { const u = driveUse(d); return el('span', { textContent: `💾 ${driveTitle({ ...h, driveNames: r.meta.driveNames }, d)} · ${fmtBytes(d.size)}${u ? ` · ${u.pct}% full` : ''}` }); }));
+      box.replaceChildren(...ext.map((d) => { const u = driveUse(d); return el('span', { className: 'chip-btn', role: 'button', tabIndex: 0, onclick: () => showDrive(h, d), textContent: `💾 ${driveTitle({ ...h, driveNames: r.meta.driveNames }, d)} · ${fmtBytes(d.size)}${u ? ` · ${u.pct}% full` : ''}` }); }));
     } catch { box.replaceChildren(); }
   }));
 }
@@ -203,6 +206,7 @@ async function showDetails(h) {
       const input = el('input', { type: 'text', value: r.meta.driveNames?.[d.key] || '', placeholder: d.isBoot ? 'Boot drive' : 'Name this drive, e.g. Backup SSD' });
       driveInputs[d.key] = input;
       kids.push(el('div', { className: 'drive' },
+        el('button', { type: 'button', className: 'drive-open', textContent: 'Open ›', onclick: () => showDrive(h, d) }),
         el('label', { textContent: `${d.isBoot ? 'Boot' : 'External'} · ${tranLabel(d)} · ${fmtBytes(d.size)}${d.model ? ' · ' + d.model : ''}` }, input),
         el('small', { textContent: [d.device, d.serial && 'serial ' + d.serial, u && `${fmtBytes(u.used)} used of ${fmtBytes(u.total)} (${u.pct}%)`].filter(Boolean).join('  ·  ') }),
         ...d.parts.map((p) => el('small', { className: 'part', textContent: `${p.label || p.name} · ${p.fstype || 'no filesystem'} · ${fmtBytes(p.size)}${p.mount ? ` · mounted at ${p.mount}` : ' · not mounted'}` })),
@@ -219,9 +223,59 @@ async function showDetails(h) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const driveNames = Object.fromEntries(Object.entries(driveInputs).map(([k, i]) => [k, i.value]).filter(([, v]) => v.trim()));
-    try { await api(`/api/hosts/${h.id}/meta`, { method: 'POST', body: { location: loc.value, notes: notes.value, driveNames } }); dlg.close(); refresh(); }
+    try { await api(`/api/hosts/${h.id}/meta`, { method: 'POST', body: { location: loc.value, notes: notes.value, driveNames, driveNotes: r.meta.driveNotes || {} } }); dlg.close(); refresh(); }
     catch (err) { alert('Not saved: ' + err.message); }
   };
+}
+
+async function showDrive(h, d) {
+  const dlg = $('#dlg'), form = $('#dlgForm');
+  const r = detailCache[h.id] || { meta: { location: '', notes: '', driveNames: {}, driveNotes: {} } };
+  const meta = r.meta;
+  const u = driveUse(d);
+  const row = (k, v) => v ? el('div', { className: 'kv' }, el('span', { textContent: k }), el('b', { textContent: v })) : null;
+  const bar = (pct) => el('div', { className: 'bar' }, el('i', { style: `width:${Math.min(100, pct)}%`, className: pct >= 90 ? 'full' : pct >= 75 ? 'warm' : '' }));
+  const nameIn = el('input', { type: 'text', value: meta.driveNames?.[d.key] || '', placeholder: d.isBoot ? 'Boot drive' : 'e.g. Backup SSD' });
+  const noteIn = el('textarea', { rows: 4, value: meta.driveNotes?.[d.key] || '', placeholder: 'What is on this drive, when you bought it, how it is used…' });
+  const kids = [
+    el('small', { textContent: h.name, style: 'color:var(--dim)' }),
+    el('h2', { textContent: driveTitle({ ...h, driveNames: meta.driveNames }, d), style: 'color:var(--fg);font-size:20px' }),
+    el('div', { className: 'kvs' }, ...[
+      row('Role', d.isBoot ? 'Boot drive (the Pi starts from this)' : 'External / extra drive'),
+      row('Type', tranLabel(d) + (d.removable ? ' · removable' : '')),
+      row('Model', d.model), row('Serial', d.serial), row('Device', d.device),
+      row('Capacity', fmtBytes(d.size)),
+      u ? row('Used', `${fmtBytes(u.used)} of ${fmtBytes(u.total)} (${u.pct}%)  ·  ${fmtBytes(u.total - u.used)} free`) : row('Used', 'Not mounted, so usage is unknown'),
+    ].filter(Boolean)),
+  ];
+  if (u) kids.push(bar(u.pct));
+  kids.push(el('h3', { textContent: d.parts.length > 1 ? 'Partitions' : 'Partition', style: 'margin:6px 0 0;font-size:15px' }));
+  for (const p of d.parts) {
+    const pct = p.total ? Math.round((p.used / p.total) * 100) : null;
+    kids.push(el('div', { className: 'drive' },
+      el('b', { textContent: p.label || p.name }),
+      el('small', { textContent: [p.name, p.fstype || 'no filesystem', fmtBytes(p.size), p.mount ? `mounted at ${p.mount}` : 'not mounted'].join('  ·  ') }),
+      ...(pct != null ? [bar(pct), el('small', { textContent: `${fmtBytes(p.used)} used of ${fmtBytes(p.total)} (${pct}%)` })] : []),
+      ...(p.mount ? [el('button', { type: 'button', textContent: 'Browse files here', onclick: () => { dlg.close(); openFiles(h, p.mount); } })] : []),
+    ));
+  }
+  kids.push(el('label', { textContent: 'Your name for this drive' }, nameIn), el('label', { textContent: 'Notes about this drive' }, noteIn));
+  const save = el('button', { className: 'primary', type: 'submit', textContent: 'Save' });
+  kids.push(el('div', { className: 'btns' }, save,
+    el('button', { type: 'button', textContent: '‹ All details', onclick: () => showDetails(h) }),
+    el('button', { type: 'button', textContent: 'Close', onclick: () => dlg.close() })));
+  form.replaceChildren(...kids);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const names = { ...(meta.driveNames || {}) }, notes = { ...(meta.driveNotes || {}) };
+    if (nameIn.value.trim()) names[d.key] = nameIn.value.trim(); else delete names[d.key];
+    if (noteIn.value.trim()) notes[d.key] = noteIn.value.trim(); else delete notes[d.key];
+    try {
+      const m = await api(`/api/hosts/${h.id}/meta`, { method: 'POST', body: { location: meta.location, notes: meta.notes, driveNames: names, driveNotes: notes } });
+      detailCache[h.id] = { ...r, meta: m }; dlg.close(); refresh();
+    } catch (err) { alert('Not saved: ' + err.message); }
+  };
+  if (!dlg.open) dlg.showModal();
 }
 
 // ---- keep screen on during sessions ----
@@ -449,7 +503,7 @@ const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixe
 const join = (dir, name) => (dir.endsWith('/') ? dir : dir + '/') + name;
 const parent = (p) => (p.replace(/\/+$/, '').split('/').slice(0, -1).join('/') || '/');
 
-async function openFiles(h) {
+async function openFiles(h, startPath) {
   let creds = {};
   if (h.authType === 'prompt') {
     creds = await ask(`Browse files on ${h.name}`, [
@@ -461,7 +515,7 @@ async function openFiles(h) {
   let opened;
   try { opened = await api('/api/sftp/open', { method: 'POST', body: { hostId: h.id, ...creds } }); } catch (e) { alert(e.message); return; }
   const sid = opened.sid;
-  let cwd = opened.home;
+  let cwd = startPath || opened.home;
 
   const view = el('section', { className: 'view session files' });
   const pathInput = el('input', { className: 'grow', spellcheck: false });

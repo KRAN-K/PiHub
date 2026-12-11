@@ -113,3 +113,17 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
   .tile .btns{grid-template-columns:repeat(3,1fr)}
   #dlgForm .btns button{min-height:46px;flex:1}
 }
+.stat span.chip-btn{cursor:pointer}.stat span.chip-btn:hover,.stat span.chip-btn:active{border-color:#3ecf8e;background:#23382f}
+.stat span.chip-btn::after{content:' ›';opacity:.7}
+.drive{position:relative}.drive-open{position:absolute;right:10px;top:10px;padding:4px 10px;font-size:13px;z-index:1}
+.bar{height:8px;background:#0c0e12;border:1px solid var(--line);border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}.bar i.warm{background:#ffd166}.bar i.full{background:#ff6b81}
+
+/* temperature: green = normal, orange = warm, red + pulse = too hot */
+.stat span.temp{font-weight:700}
+.stat span.temp.ok{background:#16301f;border-color:#2f8f57;color:#6fe3a0}
+.stat span.temp.warm{background:#3a2a10;border-color:#ff9f1a;color:#ffb347}
+.stat span.temp.hot{background:#d6203b;border-color:#ff6b81;color:#fff;animation:hotpulse 1s ease-in-out infinite}
+.hotmsg{flex:1 0 100%;background:#3a1219;border:1px solid #d6203b;color:#ffb3bf;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.4}
+.tile.hot-card{border-color:#d6203b;box-shadow:0 0 0 1px #d6203b,0 0 18px #d6203b66}
+@keyframes hotpulse{0%,100%{box-shadow:0 0 0 0 #ff6b8199}50%{box-shadow:0 0 0 6px #ff6b8100}}
+@media (prefers-reduced-motion:reduce){.stat span.temp.hot{animation:none}}
