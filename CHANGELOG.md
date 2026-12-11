@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.2
+- Roomier, easier-to-read layout on phones and tablets: bigger touch buttons, status shown as chips, section headers no longer squashed, and the Details screen slides up as a full-width sheet with larger text and fields.
+
 ## v2.1
 - New **Details** button on every host: model, operating system and version (Raspberry Pi OS image date), kernel, processor, memory, hostname, network and Tailscale addresses.
 - Lists every attached drive (SD card, USB, NVMe): size, model, serial, partitions, where it is mounted and how full it is. You can give each drive your own name (for example "Backup SSD").

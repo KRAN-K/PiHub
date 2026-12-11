@@ -80,3 +80,36 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 .kvs{display:flex;flex-direction:column;gap:4px;font-size:13px}.kv{display:flex;gap:10px}.kv span{color:var(--dim);min-width:112px}.kv b{font-weight:500;word-break:break-word}
 .drive{display:flex;flex-direction:column;gap:3px;padding:10px;background:#14171d;border:1px solid var(--line,#2a2f3a);border-radius:8px}.drive small{color:var(--dim);font-size:12px}.drive .part{padding-left:8px}
 .drv:empty{display:none}
+
+/* v2.2: roomier, phone-friendly cards and details */
+.tile{padding:16px;gap:10px}
+.tile b{font-size:18px}
+.tile small{word-break:normal;overflow-wrap:anywhere;line-height:1.4}
+.stat{gap:6px}
+.stat span{background:#20242d;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:13px;line-height:1.4}
+.stat.dim{background:none}.stat.dim span{background:none;border:0;padding:0}
+.stat .warm{border-color:#ffd16655}.stat .hot{border-color:#ff6b8199}
+.stat.drv span{background:#1b2a24;border-color:#2c5a45;color:#bff0d8}
+.tile .btns{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px;margin-top:2px}
+.tile .btns button{min-height:44px;padding:8px 10px;font-weight:600}
+.kvs{gap:8px}
+.kv{align-items:baseline}
+.drive{gap:6px;padding:12px}
+.drive small{line-height:1.45;overflow-wrap:anywhere}
+#dlgForm textarea,#dlgForm input,#dlgForm select{font-size:16px}
+@media (max-width:640px){
+  #home{padding:14px 12px 28px}
+  .row{flex-wrap:wrap;gap:8px;align-items:center}
+  .row h2{flex:1 0 100%;font-size:17px;margin:4px 0 0}
+  .row button{flex:1 1 auto;min-height:44px;font-weight:600}
+  .row .btns{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px}
+  .row.about{margin-top:20px}.row.about small{flex:1 0 100%}
+  .grid{grid-template-columns:1fr;gap:14px}
+  .greeting{font-size:24px;margin:6px 0 12px}
+  dialog{width:100vw;max-width:100vw;max-height:92vh;margin:auto 0 0;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));overflow:auto}
+  .kv{flex-direction:column;gap:1px}
+  .kv span{min-width:0;font-size:12px}
+  .kv b{font-size:14px}
+  .tile .btns{grid-template-columns:repeat(3,1fr)}
+  #dlgForm .btns button{min-height:46px;flex:1}
+}
