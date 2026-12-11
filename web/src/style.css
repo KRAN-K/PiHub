@@ -146,3 +146,4 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 .tab{flex:none}
 nav{min-width:0}
 @media (max-width:640px){header .ver{display:none}}
+.stat:empty{display:none}

@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.9
+- Cleaner home page: each device card now shows just its icon, name, address, location, temperature (it turns orange or red when warm or hot) and the action buttons. Load, memory, disk, uptime, drives and notes are in the Details button.
+
 ## v2.8
 - One update button: when both the Pi and the Android app are behind, a single "Update now" updates the Pi first and then installs the new app.
 - Android app: the update download now uses Android's own download manager (works with VPN/Tailscale and shows a notification), and falls back to the phone's browser if it cannot. This fixes "Update failed: failed to connect to github.com".

@@ -136,14 +136,14 @@ $('#addDevice').addEventListener('click', () => { const p = ask('Add a new devic
 
 // ---- Pi status line on each saved host ----
 const fmtUp = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
-function renderStat(box, st) {
+function renderStat(box, st, full = false) {
   const parts = [];
   const t = st.tempC, lvl = t == null ? '' : t >= 75 ? 'hot' : t >= 65 ? 'warm' : 'ok';
   if (t != null) parts.push(el('span', { className: 'temp ' + lvl, textContent: `${lvl === 'hot' ? '🔥' : '🌡'} ${t.toFixed(0)}°C${lvl === 'hot' ? ' TOO HOT' : lvl === 'warm' ? ' warm' : ''}` }));
-  if (st.load?.[0] != null) parts.push(el('span', { textContent: `⚡ load ${st.load[0].toFixed(2)}` }));
-  if (st.memTotalMB) parts.push(el('span', { textContent: `🧠 RAM ${Math.round((st.memUsedMB / st.memTotalMB) * 100)}%` }));
-  if (st.diskTotalKB) parts.push(el('span', { textContent: `💽 disk ${Math.round((st.diskUsedKB / st.diskTotalKB) * 100)}%` }));
-  if (st.uptimeSec != null) parts.push(el('span', { textContent: `⏱ up ${fmtUp(st.uptimeSec)}` }));
+  if (full && (st.load?.[0] != null)) parts.push(el('span', { textContent: `⚡ load ${st.load[0].toFixed(2)}` }));
+  if (full && (st.memTotalMB)) parts.push(el('span', { textContent: `🧠 RAM ${Math.round((st.memUsedMB / st.memTotalMB) * 100)}%` }));
+  if (full && (st.diskTotalKB)) parts.push(el('span', { textContent: `💽 disk ${Math.round((st.diskUsedKB / st.diskTotalKB) * 100)}%` }));
+  if (full && (st.uptimeSec != null)) parts.push(el('span', { textContent: `⏱ up ${fmtUp(st.uptimeSec)}` }));
   box.replaceChildren(...parts);
   if (lvl === 'hot') box.append(el('div', { className: 'hotmsg', textContent: `⚠ Running at ${t.toFixed(0)}°C. Check the fan and airflow, or shut it down. It slows itself down at 80°C.` }));
   box.closest('.tile')?.classList.toggle('hot-card', lvl === 'hot');
@@ -154,7 +154,7 @@ async function loadStats(hosts) {
     const box = document.getElementById('stat-' + h.id);
     if (!box) return;
     try { renderStat(box, await api(`/api/hosts/${h.id}/stats`)); }
-    catch (e) { box.textContent = 'status unavailable'; box.classList.add('dim'); }
+    catch (e) { box.replaceChildren(); }
   }));
 }
 $('#refreshStats').addEventListener('click', () => loadStats(hosts));
@@ -189,6 +189,8 @@ async function showDetails(h) {
   try { r = await api(`/api/hosts/${h.id}/details`); } catch (e) { r = { auto: null, meta: { location: h.location || '', notes: h.notes || '', driveNames: h.driveNames || {} }, reason: e.message }; }
   detailCache[h.id] = r;
   const a = r.auto, kids = [el('h2', { className: 'htitle' }, hostIconEl(h), h.name, el('button', { type: 'button', className: 'linkbtn', textContent: '🎨 Change icon', onclick: () => pickIcon(h) }))];
+  const liveBox = el('div', { className: 'stat' });
+  if (r.auto) { kids.push(liveBox); api(`/api/hosts/${h.id}/stats`).then((st) => renderStat(liveBox, st, true)).catch(() => {}); }
   const row = (k, v) => v ? el('div', { className: 'kv' }, el('span', { textContent: k }), el('b', { textContent: v })) : null;
   if (a) {
     kids.push(el('div', { className: 'kvs' }, ...[
@@ -359,9 +361,7 @@ async function refresh() {
       el('b', { className: 'htitle' }, hostIconEl(h, () => pickIcon(h)), h.name),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
-      el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: (h.os === 'android' || h.os === 'windows') ? '' : h.hasSecret ? 'checking status…' : 'Save the password (Edit) to see temperature, memory and more' }),
-      el('div', { className: 'stat drv', id: 'drv-' + h.id }),
-      ...(h.notes ? [el('small', { textContent: h.notes.length > 90 ? h.notes.slice(0, 90) + '…' : h.notes, style: 'color:var(--dim)' })] : []),
+      el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: '' }),
       el('div', { className: 'btns' },
         el('button', { textContent: '💻 Terminal', onclick: () => openTerminal(h) }),
         el('button', { textContent: '📁 Files', onclick: () => openFiles(h) }),
@@ -381,7 +381,6 @@ async function refresh() {
       )));
   }
   loadStats(hosts);
-  loadDetailLines(hosts.filter((h) => h.hasSecret && h.os !== 'android' && h.os !== 'windows'));
 }
 
 async function editHost(h = {}) {
