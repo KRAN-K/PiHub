@@ -299,6 +299,11 @@ app.post('/api/sftp/:sid/delete', auth, sftpAuth, (req, res) => {
 
 
 
+// Latest Android app and Windows installer come from the GitHub release (the Pi must have internet access).
+// The APK for this gateway's own version (no GitHub API call needed).
+app.get('/install/PiHub.apk', (_req, res) => res.redirect(`https://github.com/KRAN-K/PiHub/releases/download/v${VERSION}/PiHub-v${VERSION}.apk`));
+app.get('/install/PiHub-Setup.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiHub-Setup.exe'));
+
 // ---------- installer downloads (public scripts, no secrets) ----------
 const INSTALL_FILES = ['Install-PiHub.desktop', 'pihub-pi.sh', 'pihub-android.sh'];
 app.get('/install/:file', (req, res) => {
@@ -383,18 +388,6 @@ app.post('/api/hosts/:id/rename', auth, (req, res) => {
   }));
   try { conn.connect({ host: host.host, port: host.sshPort, username: host.username, password: pw, readyTimeout: 10000 }); } catch (e) { finish(502, { error: e.message }); }
 });
-
-// Latest Android app and Windows installer come from the GitHub release (the Pi must have internet access).
-app.get('/install/PiHub.apk', async (_req, res) => {
-  try {
-    const r = await fetch('https://api.github.com/repos/KRAN-K/PiHub/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
-    const rel = await r.json();
-    const apk = (rel.assets || []).find((a) => a.name.endsWith('.apk'));
-    if (!apk) throw new Error('no apk');
-    res.redirect(apk.browser_download_url);
-  } catch { res.status(502).type('text/plain').send('Could not find the latest APK on GitHub. Try https://github.com/KRAN-K/PiHub/releases/latest'); }
-});
-app.get('/install/PiHub-Setup.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiHub-Setup.exe'));
 
 // ---------- self-enrollment (new devices add themselves) ----------
 // The gateway listens on loopback and is only reachable through your Tailscale
