@@ -43,7 +43,7 @@ jobs:
           TAG=v${{ steps.ver.outputs.v }}
           FILE=PiHub-$TAG.apk
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$FILE" --clobber
+            gh release upload "$TAG" "$FILE" install/Install-PiHub.desktop --clobber
           else
-            gh release create "$TAG" "$FILE" --title "Pi Hub $TAG" --notes "Pi Hub $TAG. Built from commit ${{ github.sha }}. See CHANGELOG.md."
+            gh release create "$TAG" "$FILE" install/Install-PiHub.desktop --title "Pi Hub $TAG" --notes "Pi Hub $TAG. Built from commit ${{ github.sha }}. See CHANGELOG.md."
           fi

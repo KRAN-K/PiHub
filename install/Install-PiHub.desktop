@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Pi Hub
+Comment=Joins Tailscale, turns on SSH and desktop sharing, and adds this Pi to Pi Hub
+Exec=bash -c "curl -fsSL https://raw.githubusercontent.com/KRAN-K/PiHub/main/install/pihub-pi.sh | bash; echo; read -r -p 'Press Enter to close ' _"
+Terminal=true
+Icon=network-workgroup
+Categories=Network;
