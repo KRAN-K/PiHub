@@ -2,6 +2,7 @@
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
 ## v1.7
+- Install on new device: also download the Windows installer (PiHub-Setup.exe: Tailscale + SSH server + adds the PC) and the Android app (APK). Windows and Android hosts show Terminal and Files only.
 - Edit host: optional "rename the actual device" (tick the box and confirm). Changes the hostname, /etc/hosts and the Tailscale name. Blocked for the Pi that runs Pi Hub itself.
 - "Update Pi now" button under Check for updates: the Pi pulls the new version from GitHub, rebuilds, restarts and the page reloads. (The Pi must be on a version that has this once; update it manually one last time.)
 - Installers can be downloaded from the "Install on new device" dialog.

@@ -384,6 +384,18 @@ app.post('/api/hosts/:id/rename', auth, (req, res) => {
   try { conn.connect({ host: host.host, port: host.sshPort, username: host.username, password: pw, readyTimeout: 10000 }); } catch (e) { finish(502, { error: e.message }); }
 });
 
+// Latest Android app and Windows installer come from the GitHub release (the Pi must have internet access).
+app.get('/install/PiHub.apk', async (_req, res) => {
+  try {
+    const r = await fetch('https://api.github.com/repos/KRAN-K/PiHub/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    const rel = await r.json();
+    const apk = (rel.assets || []).find((a) => a.name.endsWith('.apk'));
+    if (!apk) throw new Error('no apk');
+    res.redirect(apk.browser_download_url);
+  } catch { res.status(502).type('text/plain').send('Could not find the latest APK on GitHub. Try https://github.com/KRAN-K/PiHub/releases/latest'); }
+});
+app.get('/install/PiHub-Setup.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiHub-Setup.exe'));
+
 // ---------- self-enrollment (new devices add themselves) ----------
 // The gateway listens on loopback and is only reachable through your Tailscale
 // route, so only devices on your tailnet can call this. A device may only register
@@ -401,7 +413,7 @@ app.post('/api/enroll', (req, res) => {
   if (!isTailnetV4(host)) return res.status(400).json({ error: 'host must be a Tailscale address (100.x.x.x)' });
   const caller = String(req.ip || '').replace(/^::ffff:/, '');
   if (isTailnetV4(caller) && caller !== host) return res.status(403).json({ error: 'A device can only add itself' });
-  const os = ['pi', 'android'].includes(b.os) ? b.os : 'pi';
+  const os = ['pi', 'android', 'windows'].includes(b.os) ? b.os : 'pi';
   const clean = (v, n) => String(v || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
   let rec = cfg.hosts.find((h) => h.host === host);
   const isNew = !rec;
@@ -456,6 +468,7 @@ function parseStats(out) {
 app.get('/api/hosts/:id/stats', auth, (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (host.os === 'android' || host.os === 'windows') return res.status(400).json({ error: 'Status is only available on Raspberry Pi / Linux devices' });
   if (host.authType === 'prompt' || !host.secret) return res.status(400).json({ error: 'Save the password on this host to see its status' });
   const hit = statsCache.get(host.id);
   if (hit && Date.now() - hit.t < 5000) return res.json(hit.data);
