@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.10
+- Android app: when the phone cannot reach the Pi (almost always because Tailscale is off), it now shows a friendly "Can't reach your Pi" page instead of the blank browser error. It has an Open Tailscale button, Try again, and Change server address, and it reconnects by itself as soon as the Pi is reachable.
+
 ## v2.9
 - Cleaner home page: each device card now shows just its icon, name, address, location, temperature (it turns orange or red when warm or hot) and the action buttons. Load, memory, disk, uptime, drives and notes are in the Details button.
 

@@ -14,6 +14,7 @@ import android.text.InputType
 import android.webkit.JavascriptInterface
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -51,8 +52,13 @@ class MainActivity : ComponentActivity() {
                 @JavascriptInterface fun changeServer() { runOnUiThread { askServer() } }
                 @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
                 @JavascriptInterface fun installUpdate(url: String) { runOnUiThread { startUpdate(url) } }
+                @JavascriptInterface fun retry() { runOnUiThread { web.loadUrl(server()) } }
+                @JavascriptInterface fun openTailscale() { runOnUiThread { launchTailscale() } }
             }, "PiHubNative")
             webViewClient = object : WebViewClient() {
+                override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
+                    if (r.isForMainFrame) showOffline(e.description?.toString() ?: "")
+                }
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                     val base = Uri.parse(server()).host
                     if (r.url.host == base) return false
@@ -72,6 +78,37 @@ class MainActivity : ComponentActivity() {
         })
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         else web.loadUrl(server())
+    }
+
+    /** Phone cannot reach the Pi (usually Tailscale is off). Show a friendly page that reconnects by itself. */
+    private fun showOffline(reason: String) {
+        val safe = reason.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+            "<style>body{margin:0;padding:28px 22px;background:#0e1014;color:#e8eaee;font:17px/1.45 system-ui,sans-serif}" +
+            "h1{font-size:26px;margin:18px 0 8px}p{color:#aab0bc;margin:8px 0}small{color:#778}" +
+            "button{display:block;width:100%;margin:12px 0 0;padding:15px;border-radius:12px;border:1px solid #2a2f3a;background:#1a1d24;color:#e8eaee;font:600 17px system-ui}" +
+            "button.p{background:#e23048;border-color:#e23048;color:#fff}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#ffb347;margin-right:8px}</style></head><body>" +
+            "<div style='font-size:54px'>📡</div><h1>Can't reach your Pi</h1>" +
+            "<p>Pi Hub finds your Pi through <b>Tailscale</b>. Turn Tailscale on, and this page reconnects by itself.</p>" +
+            "<button class='p' onclick='PiHubNative.openTailscale()'>🔑 Open Tailscale</button>" +
+            "<button onclick='PiHubNative.retry()'>🔄 Try again</button>" +
+            "<button onclick='PiHubNative.changeServer()'>⚙️ Change server address</button>" +
+            "<p style='margin-top:22px'><span class='dot'></span><span id='st'>Waiting for your Pi…</span></p>" +
+            "<p><small>Tip: in Tailscale settings, turn on Always-on VPN so it stays connected and Pi Hub works from anywhere.</small></p>" +
+            "<p><small>$safe</small></p>" +
+            "<script>setInterval(function(){fetch('/api/version',{cache:'no-store'}).then(function(r){if(r.ok){document.getElementById('st').textContent='Connected, opening…';PiHubNative.retry();}}).catch(function(){});},4000);</script>" +
+            "</body></html>"
+        web.loadDataWithBaseURL(server(), html, "text/html", "utf-8", null)
+    }
+
+    private fun launchTailscale() {
+        val i = packageManager.getLaunchIntentForPackage("com.tailscale.ipn")
+        try {
+            if (i != null) startActivity(i)
+            else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.tailscale.ipn")))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Open the Tailscale app and turn it on", Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); web.saveState(out) }
