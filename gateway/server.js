@@ -157,6 +157,7 @@ app.post('/api/hosts', auth, (req, res) => {
     username: String(b.username || '').slice(0, 64),
     authType: ['password', 'key', 'prompt'].includes(b.authType) ? b.authType : 'prompt',
   });
+  if (['pi', 'android', 'windows'].includes(b.os)) rec.os = b.os;
   if (rec.authType === 'prompt') delete rec.secret;
   else if (b.secret) rec.secret = encrypt(String(b.secret)); // blank keeps the old secret
   else if (!rec.secret) return res.status(400).json({ error: 'Enter the password or private key to save, or choose "Ask every time".' });
@@ -480,6 +481,32 @@ app.get('/api/hosts/:id/stats', auth, (req, res) => {
     stream.on('close', () => { const data = parseStats(out); statsCache.set(host.id, { t: Date.now(), data }); finish(200, data); });
   }));
   try { conn.connect(opts); } catch (e) { finish(502, { error: e.message }); }
+});
+
+// ---------- find devices on your Tailscale network ----------
+const tsCmd = (args) => new Promise((resolve, reject) => {
+  execFile('tailscale', args, { timeout: 8000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, PATH: `${process.env.PATH}:/usr/bin:/usr/sbin:/usr/local/bin` } },
+    (err, out, errOut) => (err ? reject(new Error((errOut || err.message || '').toString().trim().slice(0, 200))) : resolve(out)));
+});
+function tailnetDevices(json, hosts) {
+  const known = new Set(hosts.flatMap((h) => [String(h.host).toLowerCase()]));
+  const mapOs = (os) => ({ linux: 'pi', android: 'android', windows: 'windows' }[String(os || '').toLowerCase()] || null);
+  const all = [];
+  if (json.Self) all.push({ ...json.Self, __self: true });
+  for (const p of Object.values(json.Peer || {})) all.push(p);
+  return all.map((d) => {
+    const ip = (d.TailscaleIPs || []).find((x) => /^\d+\.\d+\.\d+\.\d+$/.test(x)) || null;
+    const dns = String(d.DNSName || '').replace(/\.$/, '');
+    return {
+      name: d.HostName || dns.split('.')[0] || ip, ip, dns, os: mapOs(d.OS), osName: d.OS || '',
+      online: !!d.Online || !!d.__self, self: !!d.__self,
+      added: [ip, dns, (d.HostName || '').toLowerCase()].some((x) => x && known.has(String(x).toLowerCase())),
+    };
+  }).filter((d) => d.ip).sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name));
+}
+app.get('/api/tailnet', auth, async (_req, res) => {
+  try { res.json({ devices: tailnetDevices(JSON.parse(await tsCmd(['status', '--json'])), cfg.hosts) }); }
+  catch (e) { res.json({ devices: [], error: 'Could not read your Tailscale network from the Pi: ' + (e.message || 'is Tailscale installed and running?') }); }
 });
 
 // ---------- Pi details (model, OS, drives) + user-editable meta ----------

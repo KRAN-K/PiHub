@@ -147,3 +147,7 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 nav{min-width:0}
 @media (max-width:640px){header .ver{display:none}}
 .stat:empty{display:none}
+
+.finddev{display:flex;align-items:center;gap:10px;padding:10px;background:#14171d;border:1px solid var(--line);border-radius:10px}
+.finddev .fdinfo{flex:1;min-width:0;display:flex;flex-direction:column}.finddev small{color:var(--dim);overflow-wrap:anywhere}
+.finddev button{white-space:nowrap;min-height:40px}

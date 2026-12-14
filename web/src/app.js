@@ -401,7 +401,7 @@ async function editHost(h = {}) {
   if (!r) return;
   const { secretPw, secretKey, renameOn, newDeviceName, ...rest } = r;
   const secret = rest.authType === 'key' ? secretKey : rest.authType === 'password' ? secretPw : '';
-  try { await api('/api/hosts', { method: 'POST', body: { ...rest, secret, id: h.id } }); }
+  try { await api('/api/hosts', { method: 'POST', body: { ...rest, secret, id: h.id, os: h.os } }); }
   catch (e) { alert('Not saved: ' + e.message); editHost({ ...h, ...rest }); return; }
   if (renameOn) {
     const nn = String(newDeviceName || '').trim().toLowerCase();
@@ -417,6 +417,38 @@ async function editHost(h = {}) {
   refresh();
 }
 $('#addHost').onclick = () => editHost();
+// ---- find devices on your Tailscale network and add them with one tap ----
+async function findDevices() {
+  const dlg = $('#dlg'), form = $('#dlgForm');
+  form.replaceChildren(el('h2', { textContent: '🔎 Find devices', style: 'color:var(--fg)' }), el('small', { textContent: 'Looking at your Tailscale network…', style: 'color:var(--dim)' }));
+  if (!dlg.open) dlg.showModal();
+  let r; try { r = await api('/api/tailnet'); } catch (e) { r = { devices: [], error: e.message }; }
+  const icon = (d) => d.os === 'android' ? '🤖' : d.os === 'windows' ? '🪟' : d.os === 'pi' ? '🍓' : '📱';
+  const rows = r.devices.map((d) => {
+    const can = d.os && !d.self;
+    const btn = d.added ? el('button', { type: 'button', textContent: '✓ Added', disabled: true })
+      : d.self ? el('button', { type: 'button', textContent: 'This Pi', disabled: true })
+      : !d.os ? el('button', { type: 'button', textContent: 'Not supported', disabled: true })
+      : el('button', { type: 'button', className: 'primary', textContent: '➕ Add', onclick: async () => {
+          dlg.close();
+          await editHost({ name: d.name, host: d.ip, os: d.os, sshPort: d.os === 'android' ? 8022 : 22, vncPort: 5900, authType: 'prompt' });
+          findDevices();
+        } });
+    return el('div', { className: 'finddev' },
+      el('span', { className: 'hicon', textContent: icon(d) }),
+      el('div', { className: 'fdinfo' }, el('b', { textContent: d.name }), el('small', { textContent: `${d.ip} · ${d.osName || 'unknown'} · ${d.online ? '🟢 online' : '⚪ offline'}` })),
+      btn);
+  });
+  form.replaceChildren(
+    el('h2', { textContent: '🔎 Find devices', style: 'color:var(--fg)' }),
+    el('small', { textContent: 'Every device on your Tailscale network. Tap Add, enter its username (and password if you want it saved), and it appears on your home page.', style: 'color:var(--dim)' }),
+    ...(r.error ? [el('div', { className: 'hotmsg', textContent: r.error })] : []),
+    ...(rows.length ? rows : (r.error ? [] : [el('small', { textContent: 'No devices found. Install Tailscale on the device and sign in with the same account.' })])),
+    el('small', { textContent: 'A device not listed? Install Tailscale on it and sign in with the same account, then tap Find devices again. Use "Install on new device" for step-by-step installers.', style: 'color:var(--dim)' }),
+    el('div', { className: 'btns' }, el('button', { type: 'button', textContent: '🔄 Refresh', onclick: findDevices }), el('button', { type: 'button', textContent: '✕ Close', onclick: () => dlg.close() })));
+  form.onsubmit = (e) => e.preventDefault();
+}
+$('#findDevices').onclick = findDevices;
 $('#addService').onclick = async () => {
   const r = await ask('Add service', [
     { name: 'name', label: 'Name', autofocus: true },
