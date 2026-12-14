@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.14
+- **Works on older Android WebViews / TV boxes.** The page no longer uses top-level await (from the VNC library) and is built for Chrome 67 and newer, so boxes without Play Store updates no longer show a blank screen.
+
 ## v2.13
 - **Never-expiring auto-join.** Save a Tailscale OAuth client (ID, secret and a tag) once in Settings. Every time you open "Install on new device", Pi Hub asks Tailscale for a brand-new key that works for ONE device and expires in 24 hours, and puts it in the installers. Nothing long-lived ever sits in a downloaded file. A plain saved key still works as a fallback.
 
