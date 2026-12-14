@@ -155,3 +155,7 @@ nav{min-width:0}
 .autojoin{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid #2c5a45;background:#13211b;border-radius:10px}
 
 .chk{padding:6px 0;border-top:1px solid var(--line,#2a2f3a)}.chk.bad span{color:#ff8a8a}.chk.warn span{color:#ffcf66}
+
+.grip{margin-left:auto;cursor:grab;touch-action:none;user-select:none;color:var(--dim);font-size:22px;line-height:1;padding:4px 6px;border-radius:6px}
+.grip:hover{color:var(--fg,#fff);background:#ffffff14}
+.tile.dragging{opacity:.55;outline:2px dashed var(--dim)}

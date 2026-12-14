@@ -470,7 +470,7 @@ async function refresh() {
   const hl = $('#hostList'); hl.replaceChildren();
   for (const h of hosts) {
     hl.append(el('div', { className: 'tile' },
-      el('b', { className: 'htitle' }, hostIconEl(h, () => pickIcon(h)), h.name),
+      el('b', { className: 'htitle' }, hostIconEl(h, () => pickIcon(h)), h.name, el('span', { className: 'grip', title: 'Drag to reorder', textContent: '⠿' })),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
       el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: '' }),
@@ -492,7 +492,39 @@ async function refresh() {
         el('button', { textContent: '🗑 Remove', onclick: async () => { await api(`/api/services/${s.id}`, { method: 'DELETE' }); refresh(); } }),
       )));
   }
+  enableReorder(hl);
   loadStats(hosts);
+}
+
+// Drag a card by its ⠿ grip to reorder the hosts (mouse or touch); the new order is saved on the Pi.
+function enableReorder(list) {
+  const tiles = () => [...list.children].filter((t) => t.classList.contains('tile'));
+  tiles().forEach((t, i) => { t.dataset.hid = hosts[i]?.id || ''; });
+  list.querySelectorAll('.grip').forEach((grip) => {
+    grip.addEventListener('pointerdown', (e) => {
+      const tile = grip.closest('.tile');
+      e.preventDefault();
+      tile.classList.add('dragging');
+      const move = (ev) => {
+        const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.tile');
+        if (!under || under === tile || under.parentElement !== list) return;
+        const all = tiles();
+        if (all.indexOf(tile) < all.indexOf(under)) under.after(tile); else under.before(tile);
+      };
+      const done = async () => {
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', done);
+        document.removeEventListener('pointercancel', done);
+        tile.classList.remove('dragging');
+        const ids = tiles().map((t) => t.dataset.hid).filter(Boolean);
+        hosts.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+        try { await api('/api/hosts/order', { method: 'POST', body: { ids } }); } catch (err) { alert('Could not save the order: ' + err.message); }
+      };
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', done);
+      document.addEventListener('pointercancel', done);
+    });
+  });
 }
 
 async function editHost(h = {}) {

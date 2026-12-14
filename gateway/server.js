@@ -166,6 +166,18 @@ app.post('/api/hosts', auth, (req, res) => {
   res.json(publicHost(rec));
 });
 
+// Save the order of the host cards: body {ids:[...]}. Unknown ids are ignored; hosts not listed keep their place at the end.
+app.post('/api/hosts/order', auth, (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
+  const byId = new Map(cfg.hosts.map((h) => [h.id, h]));
+  const next = [];
+  for (const id of ids) { const h = byId.get(id); if (h && !next.includes(h)) next.push(h); }
+  for (const h of cfg.hosts) if (!next.includes(h)) next.push(h);
+  cfg.hosts = next;
+  saveConfig(cfg);
+  res.sendStatus(204);
+});
+
 app.delete('/api/hosts/:id', auth, (req, res) => {
   cfg.hosts = cfg.hosts.filter((h) => h.id !== req.params.id);
   saveConfig(cfg);
