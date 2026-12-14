@@ -8,11 +8,14 @@ HUB="${PIHUB_URL:-https://white.tail675a30.ts.net}"
 say() { printf '\n== %s ==\n' "$*"; }
 
 say "1/4 Packages"
-pkg update -y >/dev/null 2>&1; pkg install -y openssh curl iproute2 termux-services >/dev/null 2>&1 || pkg install -y openssh curl
+# </dev/null stops the package tool from swallowing this script when it is piped into bash
+pkg update -y </dev/null >/dev/null 2>&1
+pkg install -y openssh curl iproute2 termux-services </dev/null >/dev/null 2>&1 || pkg install -y openssh curl </dev/null
+command -v sshd >/dev/null 2>&1 || { echo "Could not install SSH. Run: termux-change-repo   (pick any mirror), then run this again."; exit 1; }
 
 say "2/4 Password for SSH"
 echo "Choose a password for this device (you will save the same one in Pi Hub)."
-passwd
+passwd </dev/tty
 
 say "3/4 Start SSH (port 8022)"
 pkill sshd 2>/dev/null; sshd
