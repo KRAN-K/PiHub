@@ -143,8 +143,36 @@ $('#addDevice').addEventListener('click', () => { const p = ask('Add a new devic
     dl('pihub-android.sh', '⬇ Android (Termux): pihub-android.sh'),
     dl('PiHub-Setup.exe', '⬇ Windows PC: PiHub-Setup.exe'),
     dl('PiHub.apk', '⬇ Android phone/tablet: Pi Hub app (APK)')), $('#dlgForm .btns'));
+  addDeviceSetup();
   addAutoJoin();
   return p; });
+
+
+// Inside the Android app only: install Tailscale and Termux on THIS device with one tap each
+function addDeviceSetup() {
+  const N = window.PiHubNative;
+  if (!N?.hasApp || !N?.installApp) return;
+  const form = $('#dlgForm'), before = $('#dlgForm .btns');
+  const box = el('div', { className: 'autojoin' }, el('h3', { textContent: '📲 Set up THIS Android device', style: 'margin:0;font-size:15px' }));
+  const rows = el('div', {});
+  const cmd = 'curl -fsSL ' + INSTALL_BASE + '/pihub-android.sh | bash';
+  const render = () => {
+    const ts = N.hasApp('com.tailscale.ipn'), tx = N.hasApp('com.termux');
+    const row = (label, ok, pkg, which) => el('div', { className: 'btns', style: 'align-items:center' },
+      el('span', { textContent: (ok ? '✅ ' : '⬜ ') + label, style: 'flex:1' }),
+      el('button', { type: 'button', textContent: ok ? 'Open' : '⬇ Install', onclick: () => (ok ? N.openApp(pkg) : N.installApp(which)) }));
+    rows.replaceChildren(
+      row('Tailscale (connects this device to your network)', ts, 'com.tailscale.ipn', 'tailscale'),
+      row('Termux (lets Pi Hub open a terminal and files here)', tx, 'com.termux', 'termux'),
+      el('small', { textContent: 'Tap Install, wait for the download notification, then tap Install on the Android screen. Come back here when it finishes. Open Tailscale and sign in (or paste an auth key). Then open Termux and paste the command below.', style: 'color:var(--dim)' }),
+      el('div', { className: 'btns' }, el('button', { type: 'button', textContent: '📋 Copy Termux command', onclick: () => N.copyText(cmd) })));
+  };
+  render();
+  const again = () => render();
+  window.addEventListener('focus', again); document.addEventListener('visibilitychange', again);
+  box.append(rows);
+  form.insertBefore(box, before);
+}
 
 // "Auto-join my Tailscale": personalised commands and installers that carry your saved key
 async function addAutoJoin() {

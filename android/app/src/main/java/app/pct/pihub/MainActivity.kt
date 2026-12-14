@@ -9,9 +9,13 @@ import androidx.core.content.ContextCompat
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.webkit.JavascriptInterface
+import android.content.ClipData
+import android.content.ClipboardManager
+import org.json.JSONObject
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -54,6 +58,12 @@ class MainActivity : ComponentActivity() {
                 @JavascriptInterface fun installUpdate(url: String) { runOnUiThread { startUpdate(url) } }
                 @JavascriptInterface fun retry() { runOnUiThread { web.loadUrl(server()) } }
                 @JavascriptInterface fun openTailscale() { runOnUiThread { launchTailscale() } }
+                @JavascriptInterface fun hasApp(pkg: String): Boolean = try { packageManager.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }
+                @JavascriptInterface fun openApp(pkg: String) { runOnUiThread { launchApp(pkg) } }
+                @JavascriptInterface fun installApp(which: String) { runOnUiThread { setupApp(which) } }
+                @JavascriptInterface fun copyText(t: String) { runOnUiThread {
+                    (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Pi Hub", t))
+                    Toast.makeText(this@MainActivity, "Copied", Toast.LENGTH_SHORT).show() } }
             }, "PiHubNative")
             webViewClient = object : WebViewClient() {
                 override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
@@ -90,25 +100,73 @@ class MainActivity : ComponentActivity() {
             "button.p{background:#e23048;border-color:#e23048;color:#fff}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#ffb347;margin-right:8px}</style></head><body>" +
             "<div style='font-size:54px'>📡</div><h1>Can't reach your Pi</h1>" +
             "<p>Pi Hub finds your Pi through <b>Tailscale</b>. Turn Tailscale on, and this page reconnects by itself.</p>" +
-            "<button class='p' onclick='PiHubNative.openTailscale()'>🔑 Open Tailscale</button>" +
+            "<button id='ts' class='p' onclick='PiHubNative.openTailscale()'>🔑 Open Tailscale</button>" +
             "<button onclick='PiHubNative.retry()'>🔄 Try again</button>" +
             "<button onclick='PiHubNative.changeServer()'>⚙️ Change server address</button>" +
             "<p style='margin-top:22px'><span class='dot'></span><span id='st'>Waiting for your Pi…</span></p>" +
             "<p><small>Tip: in Tailscale settings, turn on Always-on VPN so it stays connected and Pi Hub works from anywhere.</small></p>" +
             "<p><small>$safe</small></p>" +
-            "<script>setInterval(function(){fetch('/api/version',{cache:'no-store'}).then(function(r){if(r.ok){document.getElementById('st').textContent='Connected, opening…';PiHubNative.retry();}}).catch(function(){});},4000);</script>" +
+            "<script>if(!PiHubNative.hasApp('com.tailscale.ipn')){document.getElementById('ts').textContent='⬇ Install Tailscale (one tap)';}setInterval(function(){fetch('/api/version',{cache:'no-store'}).then(function(r){if(r.ok){document.getElementById('st').textContent='Connected, opening…';PiHubNative.retry();}}).catch(function(){});},4000);</script>" +
             "</body></html>"
         web.loadDataWithBaseURL(server(), html, "text/html", "utf-8", null)
     }
 
     private fun launchTailscale() {
-        val i = packageManager.getLaunchIntentForPackage("com.tailscale.ipn")
+        if (packageManager.getLaunchIntentForPackage("com.tailscale.ipn") == null) { setupApp("tailscale"); return }
+        launchApp("com.tailscale.ipn")
+    }
+
+    private fun launchApp(pkg: String) {
+        val i = packageManager.getLaunchIntentForPackage(pkg)
         try {
             if (i != null) startActivity(i)
-            else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.tailscale.ipn")))
+            else Toast.makeText(this, "That app is not installed yet", Toast.LENGTH_LONG).show()
         } catch (_: Exception) {
-            Toast.makeText(this, "Open the Tailscale app and turn it on", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Could not open the app", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun httpGet(u: String): String {
+        val c = URL(u).openConnection() as HttpURLConnection
+        c.connectTimeout = 15000; c.readTimeout = 20000
+        c.setRequestProperty("User-Agent", "PiHub-Android")
+        c.setRequestProperty("Accept", "application/vnd.github+json, text/html")
+        try { return c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
+    }
+
+    /** Finds the newest official Tailscale or Termux APK and hands it to Android's installer (you tap Install). */
+    private fun setupApp(which: String) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Allow Pi Hub to install apps, then tap again", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        val nice = if (which == "termux") "Termux" else "Tailscale"
+        Toast.makeText(this, "Finding the latest $nice…", Toast.LENGTH_LONG).show()
+        Thread {
+            try {
+                val url: String
+                if (which == "tailscale") {
+                    val m = Regex("tailscale-android-universal-[0-9.]+\\.apk").find(httpGet("https://pkgs.tailscale.com/stable/"))
+                        ?: throw Exception("no Tailscale APK found")
+                    url = "https://pkgs.tailscale.com/stable/" + m.value
+                } else if (which == "termux") {
+                    val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: ""
+                    val want = if (abi.contains("arm64")) "arm64-v8a" else if (abi.contains("armeabi")) "armeabi-v7a" else if (abi.contains("x86_64")) "x86_64" else "universal"
+                    val assets = JSONObject(httpGet("https://api.github.com/repos/termux/termux-app/releases/latest")).getJSONArray("assets")
+                    var found: String? = null
+                    for (k in 0 until assets.length()) {
+                        val a = assets.getJSONObject(k)
+                        if (a.getString("name").endsWith(".apk") && a.getString("name").contains(want)) { found = a.getString("browser_download_url"); break }
+                    }
+                    url = found ?: throw Exception("no Termux APK for $want")
+                } else throw Exception("unknown app")
+                runOnUiThread { downloadApk(url, "$nice.apk", "$nice for your Pi Hub box") }
+            } catch (e: Exception) {
+                val page = if (which == "termux") "https://f-droid.org/packages/com.termux/" else "https://pkgs.tailscale.com/stable/#android"
+                runOnUiThread { openInBrowser(page, "Could not find the download automatically") }
+            }
+        }.start()
     }
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); web.saveState(out) }
@@ -149,17 +207,21 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             return
         }
-        Toast.makeText(this, "Downloading update… watch the notification", Toast.LENGTH_LONG).show()
+        downloadApk(url, "PiHub-update.apk", "Pi Hub update")
+    }
+
+    private fun downloadApk(url: String, fileName: String, title: String) {
+        Toast.makeText(this, "Downloading $title… watch the notification", Toast.LENGTH_LONG).show()
         // The system download manager does the download: it survives this screen closing and uses the
         // phone's own network settings (VPN, private DNS). If it cannot run, the phone's browser takes over.
         try {
             val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-            val dest = File(getExternalFilesDir(null), "PiHub-update.apk")
+            val dest = File(getExternalFilesDir(null), fileName)
             if (dest.exists()) dest.delete()
             val id = dm.enqueue(
                 DownloadManager.Request(Uri.parse(url))
-                    .setTitle("Pi Hub update")
-                    .setDescription("Downloading the new version")
+                    .setTitle(title)
+                    .setDescription("Downloading")
                     .setMimeType("application/vnd.android.package-archive")
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     .setDestinationUri(Uri.fromFile(dest))
