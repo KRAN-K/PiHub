@@ -10,6 +10,11 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.Socket
 import android.os.Bundle
 import android.text.InputType
 import android.webkit.JavascriptInterface
@@ -59,6 +64,7 @@ class MainActivity : ComponentActivity() {
                 @JavascriptInterface fun retry() { runOnUiThread { web.loadUrl(server()) } }
                 @JavascriptInterface fun openTailscale() { runOnUiThread { launchTailscale() } }
                 @JavascriptInterface fun hasApp(pkg: String): Boolean = try { packageManager.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }
+                @JavascriptInterface fun diagnose(): String = runDiagnostics()
                 @JavascriptInterface fun openApp(pkg: String) { runOnUiThread { launchApp(pkg) } }
                 @JavascriptInterface fun installApp(which: String) { runOnUiThread { setupApp(which) } }
                 @JavascriptInterface fun copyText(t: String) { runOnUiThread {
@@ -114,6 +120,35 @@ class MainActivity : ComponentActivity() {
     private fun launchTailscale() {
         if (packageManager.getLaunchIntentForPackage("com.tailscale.ipn") == null) { setupApp("tailscale"); return }
         launchApp("com.tailscale.ipn")
+    }
+
+    /** Facts about THIS device for the Pi Hub "Run checks" screen. Runs off the UI thread (JS bridge thread). */
+    private fun runDiagnostics(): String {
+        val o = JSONObject()
+        fun has(p: String) = try { packageManager.getPackageInfo(p, 0); true } catch (_: Exception) { false }
+        o.put("tailscale", has("com.tailscale.ipn")); o.put("termux", has("com.termux"))
+        o.put("termuxBoot", has("com.termux.boot"))
+        o.put("canInstall", packageManager.canRequestPackageInstalls())
+        o.put("appVersion", BuildConfig.VERSION_NAME)
+        var vpn = false
+        try {
+            val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+            vpn = cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+        } catch (_: Exception) {}
+        o.put("vpn", vpn)
+        var ip = ""
+        try {
+            for (ni in NetworkInterface.getNetworkInterfaces()) for (a in ni.inetAddresses) {
+                val h = a.hostAddress ?: continue
+                val p = h.split(".")
+                if (p.size == 4 && p[0] == "100" && (p[1].toIntOrNull() ?: 0) in 64..127) ip = h
+            }
+        } catch (_: Exception) {}
+        o.put("tailscaleIp", ip)
+        var ssh = false
+        try { Socket().use { it.connect(InetSocketAddress("127.0.0.1", 8022), 1500); ssh = true } } catch (_: Exception) {}
+        o.put("ssh", ssh)
+        return o.toString()
     }
 
     private fun launchApp(pkg: String) {

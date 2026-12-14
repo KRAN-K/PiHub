@@ -152,7 +152,7 @@ $('#addDevice').addEventListener('click', () => { const p = ask('Add a new devic
 function addDeviceSetup() {
   const N = window.PiHubNative;
   if (!N?.hasApp || !N?.installApp) return;
-  const form = $('#dlgForm'), before = $('#dlgForm .btns');
+  const form = $('#dlgForm'), before = $('#dlgForm').querySelector(':scope > .btns');
   const box = el('div', { className: 'autojoin' }, el('h3', { textContent: '📲 Set up THIS Android device', style: 'margin:0;font-size:15px' }));
   const rows = el('div', {});
   const cmd = 'curl -fsSL ' + INSTALL_BASE + '/pihub-android.sh | bash';
@@ -170,13 +170,45 @@ function addDeviceSetup() {
   render();
   const again = () => render();
   window.addEventListener('focus', again); document.addEventListener('visibilitychange', again);
-  box.append(rows);
+  const out = el('div', { className: 'checks' });
+  const run = async () => {
+    out.replaceChildren(el('small', { textContent: 'Checking…', style: 'color:var(--dim)' }));
+    const rowsOut = [];
+    const add = (ok, label, fix) => rowsOut.push(el('div', { className: ok === 'warn' ? 'chk warn' : ok ? 'chk ok' : 'chk bad' },
+      el('span', { textContent: (ok === 'warn' ? '⚠️ ' : ok ? '✅ ' : '❌ ') + label }), ...(fix && ok !== true ? [el('small', { textContent: fix, style: 'display:block;color:var(--dim)' })] : [])));
+    let d = {};
+    try { d = JSON.parse(await Promise.resolve(N.diagnose())); } catch { add(false, 'Could not read this device', 'Update the Pi Hub app to the newest version.'); }
+    if (d.appVersion) {
+      add(!!d.tailscale, 'Tailscale app installed', 'Tap Install on the Tailscale row above.');
+      add(!!d.vpn, 'Tailscale is connected (VPN on)', 'Open Tailscale, sign in and switch it on.');
+      add(!!d.tailscaleIp, 'This device has a Tailscale address' + (d.tailscaleIp ? ' (' + d.tailscaleIp + ')' : ''), 'Sign in to Tailscale with your account, then run the checks again.');
+      add(!!d.termux, 'Termux installed', 'Tap Install on the Termux row above.');
+      add(d.ssh ? true : 'warn', 'SSH is running on this device (port 8022)', 'Open Termux and paste the command from "Copy Termux command".');
+      add(d.termuxBoot ? true : 'warn', 'Termux:Boot installed (SSH starts again after a restart)', 'Optional. Install Termux:Boot from F-Droid and open it once.');
+    }
+    try { const v = await (await fetch('/api/version', { cache: 'no-store' })).json(); add(true, 'Pi Hub server reachable (v' + (v.gateway || '?') + ')'); }
+    catch { add(false, 'Pi Hub server reachable', 'Turn Tailscale on, then run the checks again.'); }
+    if (d.tailscaleIp) {
+      try {
+        const hosts = await api('/api/hosts'); const me = (hosts.hosts || hosts).find?.((h) => h.host === d.tailscaleIp);
+        if (!me) add(false, 'This device is in your Pi Hub list', 'Tap Find devices on the Home screen and tap Add next to this device.');
+        else {
+          add(true, 'This device is in your Pi Hub list (' + me.name + ')');
+          try { const det = await api('/api/hosts/' + me.id + '/details'); add(!!det.auto && !det.reason, 'Pi Hub can log in over SSH', det.reason || 'Tap Edit on its card and save the password you set in Termux.'); }
+          catch (e) { add(false, 'Pi Hub can log in over SSH', String(e.message || e)); }
+        }
+      } catch { add('warn', 'Could not read your host list', 'Sign in again and retry.'); }
+    }
+    out.replaceChildren(...rowsOut);
+  };
+  box.append(rows, el('div', { className: 'btns' }, el('button', { type: 'button', textContent: '🩺 Run checks', onclick: run })), out);
   form.insertBefore(box, before);
+  run();
 }
 
 // "Auto-join my Tailscale": personalised commands and installers that carry your saved key
 async function addAutoJoin() {
-  const form = $('#dlgForm'), before = $('#dlgForm .btns');
+  const form = $('#dlgForm'), before = $('#dlgForm').querySelector(':scope > .btns');
   let r = { set: false };
   try { r = await api('/api/install/personal'); } catch {}
   const copy = (text, btn, label) => async () => {

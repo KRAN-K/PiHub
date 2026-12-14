@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.18
+- **Run checks.** In the Android app, "Install on new device" now checks this device and tells you what to fix: Tailscale installed and connected, Tailscale address, Termux installed, SSH running, Pi Hub reachable, device listed in Pi Hub, and SSH login working. It runs by itself when you open the screen.
+
 ## v2.17
 - **Android app sets the device up for you.** "Install on new device" now has a "Set up THIS Android device" section inside the app: one tap each to download and install Tailscale and Termux (the latest official versions, no Play Store needed), then a button that copies the Termux setup command. The "Can't reach your Pi" page also turns into "Install Tailscale" when Tailscale is missing.
 
