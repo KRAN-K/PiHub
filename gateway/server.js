@@ -695,11 +695,15 @@ function runOnHost(host, cmd, ms = 12000) {
 app.post('/api/hosts/:id/sshtest', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
-  if (!host.secret) return res.json({ ok: false, reason: 'No password saved yet. Tap Edit on its card and save the password you set in Termux.' });
+  const byKey = host.authType === 'key';
+  if (!host.secret) return res.json({ ok: false, reason: byKey ? 'No private key saved yet. Tap Edit on its card and paste the key.' : 'No password saved yet. Tap Edit on its card and save the password you set in Termux.' });
   try { await runOnHost(host, 'echo pihub-ok', 9000); res.json({ ok: true }); }
   catch (e) {
     const m = String(e.message || e);
-    res.json({ ok: false, reason: /ECONNREFUSED/.test(m) ? 'Nothing is listening on the device. Open Termux and run the setup command.' : /authentication/i.test(m) ? 'The saved password is wrong. Tap Edit on its card and save the password you set in Termux.' : m });
+    res.json({ ok: false, reason: /ECONNREFUSED/.test(m) ? (byKey ? 'Nothing is listening on the device. On the box, turn on Settings > System > Raspberry Pi settings > SSH.' : 'Nothing is listening on the device. Open Termux and run the setup command.')
+      : /authentication/i.test(m) ? (byKey ? 'The device refused the saved key. Pull the key again (adb pull /data/ssh/ssh_host_ed25519_key) and paste it with Edit.' : 'The saved password is wrong. Tap Edit on its card and save the password you set in Termux.')
+      : /Cannot parse privateKey|Unsupported key/i.test(m) ? 'That does not look like a valid private key. Paste the whole file, from -----BEGIN to -----END.'
+      : /Timed out/.test(m) ? 'No answer. Is the box on, and is Tailscale connected on it?' : m });
   }
 });
 

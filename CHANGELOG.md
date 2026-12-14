@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.23
+- **Add Android Pi.** New "🤖 Add Android Pi" button for KonstaKANG / LineageOS Pi builds, which have their own SSH server (root, key login). Paste the key and Pi Hub adds the card and tests the login, so Terminal works with no Termux. Not yet tried on a real KonstaKANG box. SSH-test messages now make sense for key hosts.
+
 ## v2.22
 - **Reorder your devices.** Drag a card by the ⠿ handle (top right of each card) to move it; works with a mouse or a finger. The order is saved on the Pi, so every browser, the app and the extension show the same order.
 - New `install/pihub-android-vnc.sh`: start/stop screen sharing on a rooted Android Pi on Tailscale only, and set up Termux:Boot.

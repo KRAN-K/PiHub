@@ -561,6 +561,25 @@ async function editHost(h = {}) {
   refresh();
 }
 $('#addHost').onclick = () => editHost();
+
+// Android Pi builds (KonstaKANG / LineageOS) have their own SSH server that signs in as root with a key.
+$('#addAndroidPi').onclick = async () => {
+  const r = await ask('Add an Android Pi (built-in SSH)', [
+    { name: 'name', label: 'Name', placeholder: 'Heatplant Pi 5', autofocus: true },
+    { name: 'host', label: 'Tailscale address (100.x.x.x) or name', placeholder: '100.77.13.117' },
+    { name: 'secret', label: 'Private key (paste the whole my_private_key file)', multiline: true },
+  ], 'Add',
+    'For KonstaKANG / LineageOS Pi builds.\n1) On the box: Settings > System > Raspberry Pi settings, turn on ADB and SSH.\n2) On a computer: adb connect <box ip>, adb root, adb pull /data/ssh/ssh_host_ed25519_key my_private_key\n3) Install Tailscale on the box and note its 100.x address.\n4) Paste the key here (only here, never in a chat), then turn ADB off.');
+  if (!r) return;
+  const key = String(r.secret || '').trim();
+  if (!r.host?.trim() || !/PRIVATE KEY/.test(key)) { await ask('Not added', [], 'OK', 'Enter the address and paste the whole private key (it starts with -----BEGIN).'); return; }
+  let saved;
+  try { saved = await api('/api/hosts', { method: 'POST', body: { name: r.name || r.host, host: r.host.trim(), sshPort: 22, vncPort: 5900, username: 'root', authType: 'key', secret: key + '\n', os: 'android' } }); }
+  catch (e) { await ask('Not added', [], 'OK', e.message); return; }
+  await refresh();
+  let t = {}; try { t = await api('/api/hosts/' + saved.id + '/sshtest', { method: 'POST', body: {} }); } catch (e) { t = { ok: false, reason: e.message }; }
+  await ask(t.ok ? 'Added and working' : 'Added, but it cannot log in yet', [], 'OK', t.ok ? 'Pi Hub logged in over SSH. Open Terminal on its card.' : t.reason);
+};
 // ---- find devices on your Tailscale network and add them with one tap ----
 async function findDevices() {
   const dlg = $('#dlg'), form = $('#dlgForm');
