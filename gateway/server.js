@@ -429,7 +429,7 @@ app.post('/api/enroll', (req, res) => {
 });
 
 // ---------- settings + host status ----------
-const settingsOut = () => ({ ...cfg.settings, tsKeySet: !!cfg.tsAuthKey });
+const settingsOut = () => ({ ...cfg.settings, tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub' });
 app.get('/api/settings', auth, (_req, res) => res.json(settingsOut()));
 app.post('/api/settings', auth, (req, res) => {
   const b = req.body || {};
@@ -440,25 +440,69 @@ app.post('/api/settings', auth, (req, res) => {
     else if (/^tskey-[A-Za-z0-9_-]{10,200}$/.test(k)) cfg.tsAuthKey = encrypt(k);
     else return res.status(400).json({ error: 'That does not look like a Tailscale key. It starts with tskey-' });
   }
+  if ('tsOauthId' in b || 'tsOauthSecret' in b || 'tsTag' in b) {
+    const cur = cfg.tsOauth || {};
+    const id = 'tsOauthId' in b ? String(b.tsOauthId || '').trim() : cur.id;
+    const secretIn = 'tsOauthSecret' in b ? String(b.tsOauthSecret || '').trim() : '';
+    const tag = ('tsTag' in b ? String(b.tsTag || '').trim() : cur.tag) || 'tag:pihub';
+    if (String(b.tsOauthId || '').toUpperCase() === 'CLEAR' || secretIn.toUpperCase() === 'CLEAR') delete cfg.tsOauth;
+    else {
+      if (id && !/^[A-Za-z0-9_.-]{4,100}$/.test(id)) return res.status(400).json({ error: 'The OAuth client ID looks wrong.' });
+      if (secretIn && !/^tskey-client-[A-Za-z0-9_-]{10,200}$/.test(secretIn)) return res.status(400).json({ error: 'The OAuth client secret should start with tskey-client-' });
+      if (!/^tag:[a-z][a-z0-9-]{0,40}$/.test(tag)) return res.status(400).json({ error: 'The tag should look like tag:pihub (lowercase letters, numbers, dashes)' });
+      if (id || secretIn) cfg.tsOauth = { id, tag, secret: secretIn ? encrypt(secretIn) : cur.secret };
+      else if (cfg.tsOauth) cfg.tsOauth.tag = tag;
+    }
+  }
   saveConfig(cfg);
   res.json(settingsOut());
 });
 
+// Mint a fresh, single-use, 24-hour Tailscale key from the saved OAuth client (nothing long-lived is ever put in an installer).
+const TS_API = process.env.TS_API_BASE || 'https://api.tailscale.com';
+async function mintTailscaleKey() {
+  const o = cfg.tsOauth;
+  if (!o?.id || !o.secret) return null;
+  const tok = await fetch(`${TS_API}/api/v2/oauth/token`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(15000),
+    body: new URLSearchParams({ client_id: o.id, client_secret: decrypt(o.secret), grant_type: 'client_credentials' }),
+  });
+  if (!tok.ok) throw new Error(`Tailscale refused the OAuth client (${tok.status}). Check the client ID and secret.`);
+  const { access_token } = await tok.json();
+  const r = await fetch(`${TS_API}/api/v2/tailnet/-/keys`, {
+    method: 'POST', headers: { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000),
+    body: JSON.stringify({ description: 'Pi Hub installer', expirySeconds: 86400, capabilities: { devices: { create: { reusable: false, ephemeral: false, preauthorized: true, tags: [o.tag || 'tag:pihub'] } } } }),
+  });
+  if (!r.ok) {
+    const t = (await r.text()).slice(0, 200);
+    throw new Error(`Tailscale would not create a key (${r.status}). Make sure the OAuth client has Auth Keys: write for ${o.tag || 'tag:pihub'} and that tag exists in your access rules. ${t}`);
+  }
+  const { key } = await r.json();
+  if (!/^tskey-/.test(key || '')) throw new Error('Tailscale returned an unexpected key');
+  return key;
+}
+
 // Personalised installers: the saved Tailscale key is added so a new device joins your network by itself.
 const RAW = 'https://raw.githubusercontent.com/KRAN-K/PiHub/main';
-const personalKey = () => { try { return cfg.tsAuthKey ? decrypt(cfg.tsAuthKey) : null; } catch { return null; } };
-app.get('/api/install/personal', auth, (_req, res) => {
-  const key = personalKey();
-  if (!key) return res.json({ set: false });
+const staticKey = () => { try { return cfg.tsAuthKey ? decrypt(cfg.tsAuthKey) : null; } catch { return null; } };
+async function installKey() { // fresh OAuth-minted key if configured, else the saved key
+  if (cfg.tsOauth?.id && cfg.tsOauth.secret) return { key: await mintTailscaleKey(), mode: 'oauth' };
+  const k = staticKey(); return k ? { key: k, mode: 'static' } : null;
+}
+app.get('/api/install/personal', auth, async (_req, res) => {
+  let k; try { k = await installKey(); } catch (e) { return res.json({ set: false, error: e.message }); }
+  if (!k) return res.json({ set: false });
+  const key = k.key;
   res.json({
-    set: true, key,
+    set: true, key, mode: k.mode,
     pi: `curl -fsSL ${RAW}/install/pihub-pi.sh | TS_AUTHKEY='${key}' bash`,
     windows: `$env:TS_AUTHKEY='${key}'; Invoke-WebRequest ${RAW}/windows/install.ps1 -OutFile "$env:TEMP\\pihub-install.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\\pihub-install.ps1"`,
   });
 });
-app.get('/api/install/personal/:file', auth, (req, res) => {
-  const key = personalKey();
-  if (!key) return res.status(404).json({ error: 'Save a Tailscale key in Settings first' });
+app.get('/api/install/personal/:file', auth, async (req, res) => {
+  let k; try { k = await installKey(); } catch (e) { return res.status(502).json({ error: e.message }); }
+  if (!k) return res.status(404).json({ error: 'Save a Tailscale key or OAuth client in Settings first' });
+  const key = k.key;
   const file = req.params.file;
   let body, type = 'text/plain';
   if (file === 'Install-PiHub.desktop') {

@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.13
+- **Never-expiring auto-join.** Save a Tailscale OAuth client (ID, secret and a tag) once in Settings. Every time you open "Install on new device", Pi Hub asks Tailscale for a brand-new key that works for ONE device and expires in 24 hours, and puts it in the installers. Nothing long-lived ever sits in a downloaded file. A plain saved key still works as a fallback.
+
 ## v2.12
 - **Join my Tailscale automatically.** Save a Tailscale key once in Settings (stored encrypted on the Pi, never shown again). In "Install on new device", a new section gives you personalised installers and copy-paste commands for Raspberry Pi OS and Windows that join the new device to your Tailscale network with no sign-in and then add it to Pi Hub. For Android, the same section copies the key so you can paste it into the Tailscale app (Android always asks you to allow the VPN, so that one step cannot be automatic).
 - The shell and Windows installers accept the key (TS_AUTHKEY) and fall back to the normal sign-in when none is given.

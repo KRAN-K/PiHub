@@ -94,7 +94,7 @@ function ask(title, fields, okLabel = 'Save', message = '', cancelLabel = 'Cance
 // ---- preferences (per device) + settings ----
 const prefs = { fontSize: 14, keepAwake: true, ...JSON.parse(localStorage.getItem('pihub.prefs') || '{}') };
 const savePrefs = () => localStorage.setItem('pihub.prefs', JSON.stringify(prefs));
-let displayName = '', tsKeySet = false;
+let displayName = '', tsKeySet = false, tsOauthSet = false, tsTag = 'tag:pihub';
 
 function greet() {
   const hr = new Date().getHours();
@@ -107,6 +107,9 @@ $('#openSettings').addEventListener('click', async () => {
     { name: 'displayName', label: 'Your name (shown in the greeting, on every device)', value: displayName },
     { name: 'fontSize', label: 'Terminal text size (this device)', type: 'number', value: prefs.fontSize },
     { name: 'keepAwake', label: 'Keep the screen on during terminal and desktop sessions (this device)', value: prefs.keepAwake ? 'yes' : 'no', options: [['yes', 'Yes'], ['no', 'No']] },
+    { name: 'tsOauthId', label: tsOauthSet ? 'Tailscale OAuth client ID: SAVED (blank keeps it, CLEAR removes the OAuth setup)' : 'Tailscale OAuth client ID (best: makes a fresh single-use key for each new device, never expires)' },
+    { name: 'tsOauthSecret', label: 'Tailscale OAuth client secret (starts with tskey-client-)', type: 'password' },
+    { name: 'tsTag', label: 'Tag given to devices that join (must exist in your Tailscale access rules)', value: tsTag },
     { name: 'tsAuthKey', label: tsKeySet ? 'Tailscale auto-join key: SAVED. Leave blank to keep it, type CLEAR to remove it.' : 'Tailscale auto-join key (optional, starts with tskey-). Lets new devices join your Tailscale by themselves. See "Install on new device".', type: 'password' },
   ]);
   if (!r) return;
@@ -116,7 +119,10 @@ $('#openSettings').addEventListener('click', async () => {
   try {
     const body = { displayName: r.displayName };
     if (r.tsAuthKey.trim()) body.tsAuthKey = r.tsAuthKey.trim();
-    const out = await api('/api/settings', { method: 'POST', body }); displayName = out.displayName; tsKeySet = !!out.tsKeySet;
+    if (r.tsOauthId.trim().toUpperCase() === 'CLEAR') body.tsOauthId = 'CLEAR';
+    else { if (r.tsOauthId.trim()) body.tsOauthId = r.tsOauthId.trim(); if (r.tsOauthSecret.trim()) body.tsOauthSecret = r.tsOauthSecret.trim(); }
+    if (r.tsTag.trim() !== tsTag) body.tsTag = r.tsTag.trim();
+    const out = await api('/api/settings', { method: 'POST', body }); displayName = out.displayName; tsKeySet = !!out.tsKeySet; tsOauthSet = !!out.tsOauthSet; tsTag = out.tsTag || tsTag;
   } catch (e) { alert('Not saved: ' + e.message); }
   greet(); applyWakeLock();
   sessions.forEach((s) => s.setFontSize?.(prefs.fontSize));
@@ -160,10 +166,14 @@ async function addAutoJoin() {
   };
   const box = el('div', { className: 'autojoin' }, el('h3', { textContent: '⚡ Join my Tailscale automatically', style: 'margin:0;font-size:15px' }));
   if (!r.set) {
-    box.append(el('small', { textContent: 'Add a Tailscale key in Settings and the installers below will join your Tailscale network by themselves, with no sign-in. In Tailscale: Settings, Keys, Generate auth key. Turn on Pre-approved, set it to expire in a few days, then paste it in Pi Hub Settings.', style: 'color:var(--dim)' }));
+    box.append(
+      ...(r.error ? [el('div', { className: 'hotmsg', textContent: r.error })] : []),
+      el('small', { textContent: 'Add your Tailscale OAuth client (or a Tailscale key) in Settings and the installers below will join your Tailscale network by themselves, with no sign-in.', style: 'color:var(--dim)' }));
   } else {
     box.append(
-      el('small', { textContent: 'These carry your saved Tailscale key, so the new device joins your network and appears in Pi Hub with no sign-in. Do not share them. Delete the key in Tailscale when you are done adding devices.', style: 'color:var(--dim)' }),
+      el('small', { textContent: r.mode === 'oauth'
+        ? 'Each time you open this, Pi Hub makes a fresh key that works for ONE device and expires in 24 hours. The new device joins your network and appears in Pi Hub with no sign-in. To add another device, close this and open it again.'
+        : 'These carry your saved Tailscale key, so the new device joins your network and appears in Pi Hub with no sign-in. Do not share them. Delete the key in Tailscale when you are done adding devices.', style: 'color:var(--dim)' }),
       el('div', { className: 'btns' },
         el('button', { type: 'button', textContent: '⬇ Pi OS installer (double-click)', onclick: () => save('Install-PiHub.desktop') }),
         el('button', { type: 'button', textContent: '⬇ Windows installer (.cmd)', onclick: () => save('Install-PiHub-Windows.cmd') })),
@@ -394,7 +404,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) appl
 let hosts = [], services = [];
 async function refresh() {
   const [hs, ss, st] = await Promise.all([api('/api/hosts'), api('/api/services'), api('/api/settings').catch(() => ({ displayName: '' }))]);
-  hosts = hs; services = ss; displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; greet();
+  hosts = hs; services = ss; displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; greet();
   const hl = $('#hostList'); hl.replaceChildren();
   for (const h of hosts) {
     hl.append(el('div', { className: 'tile' },
