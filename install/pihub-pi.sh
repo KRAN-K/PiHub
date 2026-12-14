@@ -17,8 +17,13 @@ if ! command -v tailscale >/dev/null 2>&1; then
   curl -fsSL https://tailscale.com/install.sh | sh || { echo "Tailscale install failed"; exit 1; }
 fi
 if ! tailscale ip -4 >/dev/null 2>&1; then
-  echo "Open the link below on any device and sign in with your Tailscale account."
-  sudo tailscale up || { echo "Tailscale sign-in did not finish. Run this script again."; exit 1; }
+  if [ -n "${TS_AUTHKEY:-}" ]; then
+    echo "Joining your Tailscale network automatically..."
+    sudo tailscale up --auth-key="$TS_AUTHKEY" || { echo "Tailscale rejected the key (expired or already used?). Make a new key in Tailscale and try again."; exit 1; }
+  else
+    echo "Open the link below on any device and sign in with your Tailscale account."
+    sudo tailscale up || { echo "Tailscale sign-in did not finish. Run this script again."; exit 1; }
+  fi
 fi
 TS_IP="$(tailscale ip -4 | head -n1)"
 echo "Tailscale address: $TS_IP"

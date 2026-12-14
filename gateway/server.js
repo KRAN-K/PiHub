@@ -429,11 +429,45 @@ app.post('/api/enroll', (req, res) => {
 });
 
 // ---------- settings + host status ----------
-app.get('/api/settings', auth, (_req, res) => res.json(cfg.settings));
+const settingsOut = () => ({ ...cfg.settings, tsKeySet: !!cfg.tsAuthKey });
+app.get('/api/settings', auth, (_req, res) => res.json(settingsOut()));
 app.post('/api/settings', auth, (req, res) => {
-  cfg.settings.displayName = String(req.body?.displayName ?? '').trim().slice(0, 40);
+  const b = req.body || {};
+  if ('displayName' in b) cfg.settings.displayName = String(b.displayName ?? '').trim().slice(0, 40);
+  if ('tsAuthKey' in b) {
+    const k = String(b.tsAuthKey || '').trim();
+    if (!k || k.toUpperCase() === 'CLEAR') delete cfg.tsAuthKey;
+    else if (/^tskey-[A-Za-z0-9_-]{10,200}$/.test(k)) cfg.tsAuthKey = encrypt(k);
+    else return res.status(400).json({ error: 'That does not look like a Tailscale key. It starts with tskey-' });
+  }
   saveConfig(cfg);
-  res.json(cfg.settings);
+  res.json(settingsOut());
+});
+
+// Personalised installers: the saved Tailscale key is added so a new device joins your network by itself.
+const RAW = 'https://raw.githubusercontent.com/KRAN-K/PiHub/main';
+const personalKey = () => { try { return cfg.tsAuthKey ? decrypt(cfg.tsAuthKey) : null; } catch { return null; } };
+app.get('/api/install/personal', auth, (_req, res) => {
+  const key = personalKey();
+  if (!key) return res.json({ set: false });
+  res.json({
+    set: true, key,
+    pi: `curl -fsSL ${RAW}/install/pihub-pi.sh | TS_AUTHKEY='${key}' bash`,
+    windows: `$env:TS_AUTHKEY='${key}'; Invoke-WebRequest ${RAW}/windows/install.ps1 -OutFile "$env:TEMP\\pihub-install.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\\pihub-install.ps1"`,
+  });
+});
+app.get('/api/install/personal/:file', auth, (req, res) => {
+  const key = personalKey();
+  if (!key) return res.status(404).json({ error: 'Save a Tailscale key in Settings first' });
+  const file = req.params.file;
+  let body, type = 'text/plain';
+  if (file === 'Install-PiHub.desktop') {
+    body = fs.readFileSync(path.join(__dirname, '..', 'install', 'Install-PiHub.desktop'), 'utf8').replace(/\| *bash/, `| TS_AUTHKEY='${key}' bash`);
+    if (!body.includes(key)) return res.status(500).json({ error: 'Installer template changed' });
+  } else if (file === 'Install-PiHub-Windows.cmd') {
+    body = `@echo off\r\nset TS_AUTHKEY=${key}\r\npowershell -NoProfile -Command "Invoke-WebRequest ${RAW}/windows/install.ps1 -OutFile $env:TEMP\\pihub-install.ps1"\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "%TEMP%\\pihub-install.ps1"\r\npause\r\n`;
+  } else return res.status(404).json({ error: 'Unknown file' });
+  res.set({ 'Content-Type': type, 'Content-Disposition': `attachment; filename="${file}"`, 'Cache-Control': 'no-store' }).send(body);
 });
 
 // Fixed, read-only command (no user input) that reports temperature, load, memory, disk and uptime.

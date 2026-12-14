@@ -94,7 +94,7 @@ function ask(title, fields, okLabel = 'Save', message = '', cancelLabel = 'Cance
 // ---- preferences (per device) + settings ----
 const prefs = { fontSize: 14, keepAwake: true, ...JSON.parse(localStorage.getItem('pihub.prefs') || '{}') };
 const savePrefs = () => localStorage.setItem('pihub.prefs', JSON.stringify(prefs));
-let displayName = '';
+let displayName = '', tsKeySet = false;
 
 function greet() {
   const hr = new Date().getHours();
@@ -107,12 +107,17 @@ $('#openSettings').addEventListener('click', async () => {
     { name: 'displayName', label: 'Your name (shown in the greeting, on every device)', value: displayName },
     { name: 'fontSize', label: 'Terminal text size (this device)', type: 'number', value: prefs.fontSize },
     { name: 'keepAwake', label: 'Keep the screen on during terminal and desktop sessions (this device)', value: prefs.keepAwake ? 'yes' : 'no', options: [['yes', 'Yes'], ['no', 'No']] },
+    { name: 'tsAuthKey', label: tsKeySet ? 'Tailscale auto-join key: SAVED. Leave blank to keep it, type CLEAR to remove it.' : 'Tailscale auto-join key (optional, starts with tskey-). Lets new devices join your Tailscale by themselves. See "Install on new device".', type: 'password' },
   ]);
   if (!r) return;
   prefs.fontSize = Math.min(28, Math.max(9, Number(r.fontSize) || 14));
   prefs.keepAwake = r.keepAwake === 'yes';
   savePrefs();
-  try { displayName = (await api('/api/settings', { method: 'POST', body: { displayName: r.displayName } })).displayName; } catch {}
+  try {
+    const body = { displayName: r.displayName };
+    if (r.tsAuthKey.trim()) body.tsAuthKey = r.tsAuthKey.trim();
+    const out = await api('/api/settings', { method: 'POST', body }); displayName = out.displayName; tsKeySet = !!out.tsKeySet;
+  } catch (e) { alert('Not saved: ' + e.message); }
   greet(); applyWakeLock();
   sessions.forEach((s) => s.setFontSize?.(prefs.fontSize));
 });
@@ -132,7 +137,42 @@ $('#addDevice').addEventListener('click', () => { const p = ask('Add a new devic
     dl('pihub-android.sh', '⬇ Android (Termux): pihub-android.sh'),
     dl('PiHub-Setup.exe', '⬇ Windows PC: PiHub-Setup.exe'),
     dl('PiHub.apk', '⬇ Android phone/tablet: Pi Hub app (APK)')), $('#dlgForm .btns'));
+  addAutoJoin();
   return p; });
+
+// "Auto-join my Tailscale": personalised commands and installers that carry your saved key
+async function addAutoJoin() {
+  const form = $('#dlgForm'), before = $('#dlgForm .btns');
+  let r = { set: false };
+  try { r = await api('/api/install/personal'); } catch {}
+  const copy = (text, btn, label) => async () => {
+    try { await navigator.clipboard.writeText(text); } catch { const t = el('textarea', { value: text }); document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+    btn.textContent = '✓ Copied'; setTimeout(() => (btn.textContent = label), 1800);
+  };
+  const cpBtn = (label, text) => { const b = el('button', { type: 'button', textContent: label }); b.onclick = copy(text, b, label); return b; };
+  const save = async (file) => {
+    try {
+      const resp = await fetch('/api/install/personal/' + file, { headers: { Authorization: 'Bearer ' + token } });
+      if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).error || resp.statusText);
+      const url = URL.createObjectURL(await resp.blob());
+      el('a', { href: url, download: file }).click(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch (e) { alert('Could not download: ' + e.message); }
+  };
+  const box = el('div', { className: 'autojoin' }, el('h3', { textContent: '⚡ Join my Tailscale automatically', style: 'margin:0;font-size:15px' }));
+  if (!r.set) {
+    box.append(el('small', { textContent: 'Add a Tailscale key in Settings and the installers below will join your Tailscale network by themselves, with no sign-in. In Tailscale: Settings, Keys, Generate auth key. Turn on Pre-approved, set it to expire in a few days, then paste it in Pi Hub Settings.', style: 'color:var(--dim)' }));
+  } else {
+    box.append(
+      el('small', { textContent: 'These carry your saved Tailscale key, so the new device joins your network and appears in Pi Hub with no sign-in. Do not share them. Delete the key in Tailscale when you are done adding devices.', style: 'color:var(--dim)' }),
+      el('div', { className: 'btns' },
+        el('button', { type: 'button', textContent: '⬇ Pi OS installer (double-click)', onclick: () => save('Install-PiHub.desktop') }),
+        el('button', { type: 'button', textContent: '⬇ Windows installer (.cmd)', onclick: () => save('Install-PiHub-Windows.cmd') })),
+      el('div', { className: 'btns' }, cpBtn('📋 Copy Pi OS command', r.pi), cpBtn('📋 Copy Windows command', r.windows)),
+      el('small', { textContent: 'Android (phone or Pi box): install the Tailscale app, open it, tap Accounts, then the ⋮ menu, then "Use an auth key", and paste the key. (Android always asks you to allow the VPN, so this one step cannot be automatic.) Then run the Termux command above.', style: 'color:var(--dim)' }),
+      el('div', { className: 'btns' }, cpBtn('📋 Copy the key for Android', r.key)));
+  }
+  form.insertBefore(box, before);
+}
 
 // ---- Pi status line on each saved host ----
 const fmtUp = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
@@ -354,7 +394,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) appl
 let hosts = [], services = [];
 async function refresh() {
   const [hs, ss, st] = await Promise.all([api('/api/hosts'), api('/api/services'), api('/api/settings').catch(() => ({ displayName: '' }))]);
-  hosts = hs; services = ss; displayName = st.displayName || ''; greet();
+  hosts = hs; services = ss; displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; greet();
   const hl = $('#hostList'); hl.replaceChildren();
   for (const h of hosts) {
     hl.append(el('div', { className: 'tile' },

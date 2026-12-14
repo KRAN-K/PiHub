@@ -25,8 +25,13 @@ try {
   if (-not (Test-Path $ts)) { throw 'Tailscale did not install. Install it from tailscale.com/download and run this again.' }
   $ip = (& $ts ip -4 2>$null | Select-Object -First 1)
   if (-not $ip) {
-    Write-Host 'Sign in to Tailscale in the window or browser that opens (same account as your other devices).'
-    & $ts up
+    if ($env:TS_AUTHKEY) {
+      Write-Host 'Joining your Tailscale network automatically...'
+      & $ts up --auth-key=$env:TS_AUTHKEY
+    } else {
+      Write-Host 'Sign in to Tailscale in the window or browser that opens (same account as your other devices).'
+      & $ts up
+    }
     $ip = (& $ts ip -4 2>$null | Select-Object -First 1)
   }
   if (-not $ip) { throw 'Tailscale is not signed in yet. Run this again after signing in.' }
