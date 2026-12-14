@@ -128,6 +128,10 @@ class MainActivity : ComponentActivity() {
         fun has(p: String) = try { packageManager.getPackageInfo(p, 0); true } catch (_: Exception) { false }
         o.put("tailscale", has("com.tailscale.ipn")); o.put("termux", has("com.termux"))
         o.put("termuxBoot", has("com.termux.boot"))
+        o.put("vncApp", has("net.christianbeier.droidvnc_ng"))
+        var vnc = false
+        try { Socket().use { it.connect(InetSocketAddress("127.0.0.1", 5900), 1500); vnc = true } } catch (_: Exception) {}
+        o.put("vnc", vnc)
         o.put("canInstall", packageManager.canRequestPackageInstalls())
         o.put("appVersion", BuildConfig.VERSION_NAME)
         var vpn = false
@@ -176,7 +180,7 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             return
         }
-        val nice = if (which == "termux") "Termux" else "Tailscale"
+        val nice = if (which == "termux") "Termux" else if (which == "droidvnc") "Screen sharing (droidVNC-NG)" else "Tailscale"
         Toast.makeText(this, "Finding the latest $nice…", Toast.LENGTH_LONG).show()
         Thread {
             try {
@@ -195,10 +199,18 @@ class MainActivity : ComponentActivity() {
                         if (a.getString("name").endsWith(".apk") && a.getString("name").contains(want)) { found = a.getString("browser_download_url"); break }
                     }
                     url = found ?: throw Exception("no Termux APK for $want")
+                } else if (which == "droidvnc") {
+                    val assets = JSONObject(httpGet("https://api.github.com/repos/bk138/droidVNC-NG/releases/latest")).getJSONArray("assets")
+                    var found: String? = null
+                    for (k in 0 until assets.length()) {
+                        val a = assets.getJSONObject(k)
+                        if (a.getString("name").endsWith(".apk")) { found = a.getString("browser_download_url"); break }
+                    }
+                    url = found ?: throw Exception("no droidVNC-NG APK found")
                 } else throw Exception("unknown app")
                 runOnUiThread { downloadApk(url, "$nice.apk", "$nice for your Pi Hub box") }
             } catch (e: Exception) {
-                val page = if (which == "termux") "https://f-droid.org/packages/com.termux/" else "https://pkgs.tailscale.com/stable/#android"
+                val page = if (which == "termux") "https://f-droid.org/packages/com.termux/" else if (which == "droidvnc") "https://f-droid.org/packages/net.christianbeier.droidvnc_ng/" else "https://pkgs.tailscale.com/stable/#android"
                 runOnUiThread { openInBrowser(page, "Could not find the download automatically") }
             }
         }.start()

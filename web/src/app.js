@@ -164,6 +164,7 @@ function addDeviceSetup() {
     rows.replaceChildren(
       row('Tailscale (connects this device to your network)', ts, 'com.tailscale.ipn', 'tailscale'),
       row('Termux (lets Pi Hub open a terminal and files here)', tx, 'com.termux', 'termux'),
+      row('Screen sharing: droidVNC-NG (lets Pi Hub show this screen as Desktop)', N.hasApp('net.christianbeier.droidvnc_ng'), 'net.christianbeier.droidvnc_ng', 'droidvnc'),
       el('small', { textContent: 'Tap Install, wait for the download notification, then tap Install on the Android screen. Come back here when it finishes. Open Tailscale and sign in (or paste an auth key). Then open Termux and paste the command below.', style: 'color:var(--dim)' }),
       el('div', { className: 'btns' }, el('button', { type: 'button', textContent: '📋 Copy Termux command', onclick: () => N.copyText(cmd) })));
   };
@@ -184,6 +185,7 @@ function addDeviceSetup() {
       add(!!d.tailscaleIp, 'This device has a Tailscale address' + (d.tailscaleIp ? ' (' + d.tailscaleIp + ')' : ''), 'Sign in to Tailscale with your account, then run the checks again.');
       add(!!d.termux, 'Termux installed', 'Tap Install on the Termux row above.');
       add(d.ssh ? true : 'warn', 'SSH is running on this device (port 8022)', 'Open Termux and paste the command from "Copy Termux command".');
+      add(d.vnc ? true : 'warn', 'Screen sharing is on (port 5900), so Desktop works', d.vncApp ? 'Open droidVNC-NG, set a password, tap Start, and allow screen capture.' : 'Optional. Tap Install on the droidVNC-NG row above to get Desktop.');
       add(d.termuxBoot ? true : 'warn', 'Termux:Boot installed (SSH starts again after a restart)', 'Optional. Install Termux:Boot from F-Droid and open it once.');
     }
     try { const v = await (await fetch('/api/version', { cache: 'no-store' })).json(); add(true, 'Pi Hub server reachable (v' + (v.gateway || '?') + ')'); }
@@ -475,7 +477,7 @@ async function refresh() {
       el('div', { className: 'btns' },
         el('button', { textContent: '💻 Terminal', onclick: () => openTerminal(h) }),
         el('button', { textContent: '📁 Files', onclick: () => openFiles(h) }),
-        ...(h.os === 'android' || h.os === 'windows' ? [] : [el('button', { textContent: '🖥 Desktop', onclick: () => openDesktop(h) })]),
+        ...(h.os === 'windows' ? [] : [el('button', { textContent: '🖥 Desktop', onclick: () => openDesktop(h) })]),
         el('button', { textContent: 'ℹ️ Details', onclick: () => showDetails(h) }),
         el('button', { textContent: '✏️ Edit', onclick: () => editHost(h) }),
       )));

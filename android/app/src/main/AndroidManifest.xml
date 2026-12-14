@@ -6,6 +6,7 @@
         <package android:name="com.tailscale.ipn" />
         <package android:name="com.termux" />
         <package android:name="com.termux.boot" />
+        <package android:name="net.christianbeier.droidvnc_ng" />
     </queries>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application

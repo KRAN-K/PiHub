@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.21
+- **Desktop for Android boxes.** Android hosts now have a Desktop button. In the Android app, "Set up THIS Android device" can install droidVNC-NG (screen sharing) with one tap, and Run checks reports whether screen sharing is on.
+
 ## v2.20
 - Fixed the Android (Termux) installer stopping silently after "1/4 Packages" when run as curl | bash. It now checks that SSH installed and says what to do if not.
 
