@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.16
+- The browser check page (/diag.html) now loads the real Pi Hub page inside itself and reports any error it hits, so a blank screen can be diagnosed.
+
 ## v2.15
 - Added a browser check page at /diag.html that shows the browser version and any error. Open it on a device where Pi Hub shows a blank screen.
 
