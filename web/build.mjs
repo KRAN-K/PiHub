@@ -21,5 +21,5 @@ await build({
   bundle: true, format: 'iife', target: ['chrome67', 'safari14'], minify: true,
   outfile: `${out}/app.js`, loader: { '.css': 'text' },
 });
-for (const f of ['index.html', 'style.css', 'manifest.webmanifest', 'icon.svg', 'sw.js']) fs.copyFileSync(`src/${f}`, `${out}/${f}`);
+for (const f of ['index.html', 'diag.html', 'style.css', 'manifest.webmanifest', 'icon.svg', 'sw.js']) fs.copyFileSync(`src/${f}`, `${out}/${f}`);
 console.log('web built ->', out);

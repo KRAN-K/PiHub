@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pi Hub check</title>
+<body style="background:#fff;color:#000;font:20px sans-serif;padding:16px">
+<h2>Pi Hub browser check</h2>
+<pre id="o" style="white-space:pre-wrap;word-break:break-all">starting...</pre>
+<script>
+var o=document.getElementById('o');function log(t){o.textContent+='\n'+t}
+log('Browser: '+navigator.userAgent);
+window.onerror=function(m,s,l,c){log('JS ERROR: '+m+' (line '+l+')')};
+window.addEventListener('unhandledrejection',function(e){log('PROMISE ERROR: '+(e.reason&&e.reason.message||e.reason))});
+var t=[['BigInt',function(){return typeof BigInt}],['optional chaining',function(){return eval('({a:1})?.a')}],['class fields',function(){return eval('(class{a=1})')&&'ok'}],['WebSocket',function(){return typeof WebSocket}],['ResizeObserver',function(){return typeof ResizeObserver}],['ServiceWorker',function(){return 'serviceWorker' in navigator}],['module scripts',function(){return 'noModule' in document.createElement('script')}]];
+t.forEach(function(x){try{log(x[0]+': '+x[1]())}catch(e){log(x[0]+': NOT SUPPORTED')}});
+var s=document.createElement('script');s.type='module';s.src='app.js?d='+Date.now();s.onload=function(){log('app.js loaded')};s.onerror=function(){log('app.js FAILED to load')};document.body.appendChild(s);
+setTimeout(function(){log('page shows content: '+(document.getElementById('app')?'yes':'no ('+document.body.children.length+' elements)'))},3000);
+</script>

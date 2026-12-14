@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.15
+- Added a browser check page at /diag.html that shows the browser version and any error. Open it on a device where Pi Hub shows a blank screen.
+
 ## v2.14
 - **Works on older Android WebViews / TV boxes.** The page no longer uses top-level await (from the VNC library) and is built for Chrome 67 and newer, so boxes without Play Store updates no longer show a blank screen.
 
