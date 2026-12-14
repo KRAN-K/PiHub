@@ -194,7 +194,7 @@ function addDeviceSetup() {
         if (!me) add(false, 'This device is in your Pi Hub list', 'Tap Find devices on the Home screen and tap Add next to this device.');
         else {
           add(true, 'This device is in your Pi Hub list (' + me.name + ')');
-          try { const det = await api('/api/hosts/' + me.id + '/details'); add(!!det.auto && !det.reason, 'Pi Hub can log in over SSH', det.reason || 'Tap Edit on its card and save the password you set in Termux.'); }
+          try { const r2 = await api('/api/hosts/' + me.id + '/sshtest', { method: 'POST', body: {} }); add(!!r2.ok, 'Pi Hub can log in over SSH', r2.reason); }
           catch (e) { add(false, 'Pi Hub can log in over SSH', String(e.message || e)); }
         }
       } catch { add('warn', 'Could not read your host list', 'Sign in again and retry.'); }

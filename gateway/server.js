@@ -679,6 +679,18 @@ function runOnHost(host, cmd, ms = 12000) {
   });
 }
 
+// Quick "can Pi Hub log in?" test used by the Android Run checks screen
+app.post('/api/hosts/:id/sshtest', auth, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (!host.secret) return res.json({ ok: false, reason: 'No password saved yet. Tap Edit on its card and save the password you set in Termux.' });
+  try { await runOnHost(host, 'echo pihub-ok', 9000); res.json({ ok: true }); }
+  catch (e) {
+    const m = String(e.message || e);
+    res.json({ ok: false, reason: /ECONNREFUSED/.test(m) ? 'Nothing is listening on the device. Open Termux and run the setup command.' : /authentication/i.test(m) ? 'The saved password is wrong. Tap Edit on its card and save the password you set in Termux.' : m });
+  }
+});
+
 const metaOf = (h) => ({ location: h.location || '', notes: h.notes || '', driveNames: h.driveNames || {}, driveNotes: h.driveNotes || {} });
 const detailsCache = new Map(); // hostId -> {t, data}
 
