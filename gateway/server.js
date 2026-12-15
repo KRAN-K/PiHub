@@ -739,6 +739,18 @@ function runOnHost(host, cmd, ms = 12000) {
 }
 
 // Quick "can Pi Hub log in?" test used by the Android Run checks screen
+// Try a typed password once. Nothing is stored.
+app.post('/api/hosts/:id/passtest', auth, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  const b = req.body || {};
+  const tmp = { ...host, authType: 'password', username: String(b.username || host.username || ''), secret: encrypt(String(b.password || '')) };
+  try { await runOnHost(tmp, 'echo pihub-ok', 9000); res.json({ ok: true }); }
+  catch (e) {
+    const m = String(e.message || e);
+    res.json({ ok: false, reason: /authentication/i.test(m) ? 'The device refused that username or password.' : /ECONNREFUSED/.test(m) ? 'Nothing is listening on the device (is SSH on?).' : /Timed out/.test(m) ? 'No answer. Is the device on and connected to Tailscale?' : m });
+  }
+});
 app.post('/api/hosts/:id/sshtest', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });

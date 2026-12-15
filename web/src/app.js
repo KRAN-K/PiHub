@@ -522,6 +522,7 @@ async function refresh() {
         el('button', { textContent: '📁 Files', onclick: () => openFiles(h) }),
         ...(h.os === 'windows' ? [] : [el('button', { textContent: '🖥 Desktop', onclick: () => openDesktop(h) })]),
         el('button', { textContent: 'ℹ️ Details', onclick: () => showDetails(h) }),
+        ...(h.authType === 'key' ? [] : [el('button', { textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         el('button', { textContent: '✏️ Edit', onclick: () => editHost(h) }),
       )));
   }
@@ -623,6 +624,32 @@ function enableReorder(list) {
       document.addEventListener('pointercancel', done);
     });
   });
+}
+
+// Change (or remove) the saved password for one card, without opening the full Edit form
+async function setPassword(h) {
+  const r = await ask(`Password for ${h.name}`, [
+    { name: 'username', label: 'Username', value: h.username || '' },
+    { name: 'password', label: h.hasSecret ? 'New password (replaces the saved one)' : 'Password', type: 'password', autofocus: true },
+    { name: 'mode', label: 'What to do', value: 'save', options: [['save', 'Save this password (encrypted on the Pi)'], ['ask', 'Do not save it: ask me every time'], ['test', 'Just test this password once, save nothing']] },
+  ], 'Apply', h.hasSecret ? 'A password is saved for this card now. This replaces it, or removes it.' : 'No password is saved for this card yet.');
+  if (!r) return;
+  const base = { id: h.id, name: h.name, host: h.host, sshPort: h.sshPort, vncPort: h.vncPort, os: h.os, username: r.username.trim() };
+  try {
+    if (r.mode === 'ask') {
+      await api('/api/hosts', { method: 'POST', body: { ...base, authType: 'prompt' } });
+      await ask('Done', [], 'OK', `Nothing is saved for ${h.name} now. It will ask for the password each time.`);
+    } else if (r.mode === 'test') {
+      const t = await api(`/api/hosts/${h.id}/passtest`, { method: 'POST', body: { username: base.username, password: r.password } });
+      await ask(t.ok ? 'Password works' : 'Password did not work', [], 'OK', t.ok ? 'The login succeeded. Nothing was saved.' : t.reason);
+    } else {
+      if (!r.password) { await ask('Nothing changed', [], 'OK', 'Type the new password first.'); return; }
+      await api('/api/hosts', { method: 'POST', body: { ...base, authType: 'password', secret: r.password } });
+      let t = {}; try { t = await api(`/api/hosts/${h.id}/sshtest`, { method: 'POST', body: {} }); } catch (e) { t = { ok: false, reason: e.message }; }
+      await ask(t.ok ? 'Saved and working' : 'Saved, but the login did not work', [], 'OK', t.ok ? 'The new password is saved and the login worked.' : t.reason + ' The password is still saved; tap 🔑 Password again to change it.');
+    }
+  } catch (e) { await ask('Not saved', [], 'OK', e.message); }
+  refresh();
 }
 
 async function editHost(h = {}) {
