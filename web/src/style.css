@@ -194,3 +194,8 @@ nav{min-width:0}
 #checkUpdates{white-space:nowrap}
 #checkUpdates.updok{color:#2fbf71}
 #checkUpdates.updnew{background:#e0546a;border-color:#e0546a;color:#fff;font-weight:700}
+header #checkUpdates{margin:0 auto}
+@media (max-width:560px){header #checkUpdates .utxt{display:none}header #checkUpdates{padding:8px 12px}header #checkUpdates.updnew .utxt{display:inline;font-size:13px}}
+header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+header #checkUpdates{margin:0}
+header .hright{display:flex;gap:6px;align-items:center;justify-content:flex-end}

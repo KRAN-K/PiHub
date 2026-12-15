@@ -958,16 +958,17 @@ window.piHubDl = (msg, bad) => {
 const parseVer = (s) => String(s).replace(/^v/i, '').split(/[.-]/).map((n) => parseInt(n, 10) || 0);
 const newer = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] || 0) - (b[i] || 0); if (d) return d > 0; } return false; };
 
-let updLabel = '🔄 Updates';
+let updLabel = ['🔄', 'Updates'];
+function paintUpd(b, l) { b.replaceChildren(el('span', { textContent: l[0] }), el('span', { className: 'utxt', textContent: ' ' + l[1] })); }
 function setUpdState(kind, tip) {
   const b = $('#checkUpdates');
-  updLabel = kind === 'new' ? '⬆ Update available' : kind === 'ok' ? '✓ Up to date' : '🔄 Updates';
-  b.textContent = updLabel; b.title = tip || 'Check for updates and install them';
+  updLabel = kind === 'new' ? ['⬆', 'Update available'] : kind === 'ok' ? ['✓', 'Up to date'] : ['🔄', 'Updates'];
+  paintUpd(b, updLabel); b.title = tip || 'Check for updates and install them';
   b.classList.toggle('updnew', kind === 'new'); b.classList.toggle('updok', kind === 'ok');
 }
 async function checkUpdates() {
   const btn = $('#checkUpdates'), info = $('#updateInfo');
-  btn.disabled = true; btn.textContent = 'Checking…';
+  btn.disabled = true; paintUpd(btn, ['⏳', 'Checking…']);
   info.replaceChildren();
   const line = (text, cls = '') => info.append(el('div', { className: 'uline ' + cls, textContent: text }));
   try {
@@ -1026,7 +1027,7 @@ async function checkUpdates() {
     }
   } catch (e) {
     line(`Could not check for updates: ${e.message}. This needs internet access, not just Tailscale.`, 'bad');
-  } finally { btn.disabled = false; btn.textContent = updLabel; }
+  } finally { btn.disabled = false; paintUpd(btn, updLabel); }
 }
 $('#checkUpdates').addEventListener('click', checkUpdates);
 
