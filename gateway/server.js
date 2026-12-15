@@ -1051,7 +1051,7 @@ app.post('/api/vnc/open', auth, async (req, res) => {
   if (!host) return res.status(404).json({ error: 'Unknown host' });
   let types;
   try { types = await probe(host.host, host.vncPort); }
-  catch { return res.status(502).json({ error: `Could not reach a VNC server at ${host.host}:${host.vncPort}. Is VNC enabled on that machine?` }); }
+  catch { return res.status(502).json({ error: `Could not reach a VNC server at ${host.host}:${host.vncPort}. ` + (host.os === 'android' || host.autoOs === 'Android' ? 'On an Android box, screen sharing is the droidVNC-NG app. It must be installed and started on that box (rooted boxes: run ~/pihub-vnc start in Termux).' : 'Is VNC enabled on that machine?') }); }
   const login = !types.includes(1) && !types.includes(2) && types.includes(19); // wayvnc: account login over TLS
   let creds = null;
   if (login) {

@@ -39,6 +39,8 @@ start() {
   fi
   case "$VP" in ''|*[!A-Za-z0-9]*) echo "Use letters and numbers only (and not empty)."; exit 1;; esac
   K=$(key); [ ${#K} -ge 8 ] || { echo "Can't read droidVNC-NG's access key. Open the app once, then try again."; exit 1; }
+  # let droidVNC-NG record the screen without the "Start recording?" popup, so it never drops into slow fallback mode
+  su -c "cmd appops set $PKG PROJECT_MEDIA allow" >/dev/null 2>&1
   su -c "am start-foreground-service -n $PKG/.MainService -a $PKG.ACTION_START --es $PKG.EXTRA_ACCESS_KEY $K --ei $PKG.EXTRA_PORT $PORT --es $PKG.EXTRA_PASSWORD $VP --es $PKG.EXTRA_INTERFACE $IF" >/dev/null 2>&1
   sleep 6
   if up "$IP"; then echo "SHARING IS ON, only on Tailscale ($IP:$PORT)"; else echo "SHARING IS OFF - it didn't start. Is the box unlocked? (droidVNC may be waiting on a permission.)"; exit 1; fi
