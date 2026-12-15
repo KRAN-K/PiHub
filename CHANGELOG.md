@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.48
+- Dialog tidy-up: tick boxes now sit beside their text and the explanation text is smaller.
+
 ## v2.47
 - **Lock screen pictures.** Locking a Pi can now show a picture on the Pi's own screen (12 built in: funny, serious, scary; upload your own too). Pick one, tap **Preview** to see it full size before you commit. Works from 🔒 Lock on a card and from 🚨 Lockdown; the last picture is remembered. New **🖼 Lock pictures** button (bottom row) to browse, preview, upload and delete.
 - On Raspberry Pi OS the first lock installs a lock program (swaylock on Wayland, i3lock on X11) using the saved Pi password. The Pi's login password gets back in at the Pi; Unlock in Pi Hub removes the lock remotely. Android boxes can only be put to sleep, Windows PCs cannot be locked.
