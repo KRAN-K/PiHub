@@ -304,29 +304,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Rooted boxes (Magisk): install silently, no installer screen and no Play Protect prompt. Everything else: the normal installer screen. */
     private fun installApk(file: File) {
+        thread {
+            val rooted = try {
+                val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "id"))
+                val out = p.inputStream.bufferedReader().readText()
+                p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS) && out.contains("uid=0")
+            } catch (e: Exception) { false }
+            if (rooted) { rootInstall(file); return@thread }
+            runOnUiThread { openInstaller(file) }
+        }
+    }
+
+    private fun openInstaller(file: File) {
         try {
             val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
             startActivity(Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             })
         } catch (e: Exception) {
-            reportDl("This box has no installer screen. Trying a root install…", true)
-            rootInstall(file)
+            reportDl("This box has no installer screen and no root. Install the APK another way.", true)
         }
     }
 
-    /** For rooted boxes (Magisk): installs without the system installer screen. Magisk may ask you to allow Pi Hub once. */
+    /** Runs detached, because installing replaces this app and ends this process. It reopens Pi Hub when done. */
     private fun rootInstall(file: File) {
-        thread {
-            try {
-                val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "pm install -r '" + file.absolutePath + "'"))
-                val out = p.inputStream.bufferedReader().readText() + p.errorStream.bufferedReader().readText()
-                p.waitFor()
-                val ok = out.contains("Success")
-                reportDl(if (ok) "Installed. Reopen Pi Hub." else "Root install failed: " + out.trim().take(120), !ok)
-            } catch (e: Exception) { reportDl("Could not install: ${e.message}", true) }
+        reportDl("Installing the update… Pi Hub will restart by itself.", false)
+        try {
+            val f = file.absolutePath
+            val cmd = "nohup sh -c \"pm install -r '$f' && am start -n $packageName/.MainActivity\" >/dev/null 2>&1 &"
+            Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
+        } catch (e: Exception) {
+            reportDl("Root install failed: ${e.message}. Opening the installer screen.", true)
+            runOnUiThread { openInstaller(file) }
         }
     }
 
