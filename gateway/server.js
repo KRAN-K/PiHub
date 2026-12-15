@@ -104,6 +104,7 @@ function recordFail(ip) {
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', true);
+app.use('/api/lockimages', express.json({ limit: '9mb' }));
 app.use(express.json({ limit: '64kb' }));
 app.use((req, res, next) => {
   // Bearer-token API (no cookies), so permissive CORS is safe and lets the extension call it.
@@ -504,15 +505,114 @@ const SCREEN_LOCK = {
   pi: 'loginctl lock-session 2>&1; echo pihub-lock-sent',
   android: 'su -c "input keyevent KEYCODE_SLEEP" 2>&1; echo pihub-lock-sent',
 };
-async function lockHost(host, screenWanted) {
+// ---- lock-screen pictures: built in (gateway/lockscreens) plus ones you upload ----
+const LOCK_BUILTIN = path.join(__dirname, 'lockscreens');
+const LOCK_UPLOADS = path.join(DATA_DIR, 'lockimages');
+fs.mkdirSync(LOCK_UPLOADS, { recursive: true });
+if (!Array.isArray(cfg.lockImages)) cfg.lockImages = [];
+const LOCK_CATS = ['funny', 'serious', 'scary', 'mine'];
+const nice = (s) => s.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+function lockImageList() {
+  const out = [];
+  try {
+    for (const f of fs.readdirSync(LOCK_BUILTIN).sort()) {
+      const m = /^(funny|serious|scary)-([a-z0-9-]+)\.png$/.exec(f);
+      if (m) out.push({ id: 'b-' + m[1] + '-' + m[2], cat: m[1], name: nice(m[2]), builtin: true });
+    }
+  } catch {}
+  for (const u of cfg.lockImages) out.push({ id: u.id, cat: u.cat, name: u.name, builtin: false });
+  return out;
+}
+function lockImagePath(id) {
+  id = String(id || '');
+  let p = null;
+  if (/^b-(funny|serious|scary)-[a-z0-9-]+$/.test(id)) p = path.join(LOCK_BUILTIN, id.slice(2) + '.png');
+  else if (/^u-[a-f0-9]{8,32}$/.test(id) && cfg.lockImages.some((u) => u.id === id)) p = path.join(LOCK_UPLOADS, id + '.png');
+  return p && fs.existsSync(p) ? p : null;
+}
+app.get('/api/lockimages', auth, (_req, res) => res.json({ images: lockImageList(), current: cfg.settings.lockImage || '' }));
+app.get('/api/lockimages/:id', auth, (req, res) => {
+  const p = lockImagePath(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Unknown picture' });
+  res.type('png').set('Cache-Control', 'private, max-age=3600').sendFile(p);
+});
+app.post('/api/lockimages', auth, (req, res) => {
+  const b = req.body || {};
+  const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data || ''));
+  if (!m) return res.status(400).json({ error: 'Send a PNG picture.' });
+  const buf = Buffer.from(m[1], 'base64');
+  if (buf.length > 6 * 1024 * 1024) return res.status(400).json({ error: 'That picture is too big (6 MB max).' });
+  if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) return res.status(400).json({ error: 'That is not a PNG picture.' });
+  if (cfg.lockImages.length >= 40) return res.status(400).json({ error: 'You have 40 uploaded pictures. Delete one first.' });
+  const id = 'u-' + crypto.randomBytes(6).toString('hex');
+  fs.writeFileSync(path.join(LOCK_UPLOADS, id + '.png'), buf, { mode: 0o600 });
+  cfg.lockImages.push({ id, cat: 'mine', name: String(b.name || 'My picture').replace(/[^\w .-]/g, '').trim().slice(0, 40) || 'My picture' });
+  saveConfig(cfg);
+  res.json({ ok: true, id });
+});
+app.delete('/api/lockimages/:id', auth, (req, res) => {
+  const i = cfg.lockImages.findIndex((u) => u.id === req.params.id);
+  if (i < 0) return res.status(404).json({ error: 'Only pictures you uploaded can be deleted.' });
+  try { fs.unlinkSync(path.join(LOCK_UPLOADS, req.params.id + '.png')); } catch {}
+  cfg.lockImages.splice(i, 1);
+  if (cfg.settings.lockImage === req.params.id) delete cfg.settings.lockImage;
+  saveConfig(cfg); res.json({ ok: true });
+});
+
+// Show the picture on a Pi's own screen and lock it. Raspberry Pi OS has no lock screen,
+// so this installs swaylock (Wayland) or i3lock (X11) the first time. The Pi's login password
+// is the only way back in at the Pi; Pi Hub unlocks it remotely with Unlock.
+const PI_UPLOAD = 'cat > "$HOME/.pihub-lock.png.tmp" && mv "$HOME/.pihub-lock.png.tmp" "$HOME/.pihub-lock.png" && echo pihub-up';
+const PI_SHOW = `read -r PW
+sd(){ if [ -n "$PW" ]; then printf '%s\\n' "$PW" | sudo -S -p '' "$@"; else sudo -n "$@"; fi; }
+IMG="$HOME/.pihub-lock.png"; [ -s "$IMG" ] || { echo pihub-noimage; exit 0; }
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+pkill -x swaylock 2>/dev/null; pkill -x i3lock 2>/dev/null
+W=$(ls "$XDG_RUNTIME_DIR" 2>/dev/null | grep -m1 '^wayland-[0-9]*$')
+if [ -n "$W" ]; then
+  export WAYLAND_DISPLAY=$W
+  command -v swaylock >/dev/null 2>&1 || sd apt-get install -y swaylock >/dev/null 2>&1
+  command -v swaylock >/dev/null 2>&1 || { echo pihub-nolocker; exit 0; }
+  swaylock -f -F -s fill -c 000000 -i "$IMG" >/tmp/pihub-lock.log 2>&1
+  sleep 1
+  pgrep -x swaylock >/dev/null && echo pihub-locked || echo "pihub-failed $(tail -1 /tmp/pihub-lock.log)"
+elif [ -e /tmp/.X11-unix/X0 ]; then
+  export DISPLAY=:0; [ -f "$HOME/.Xauthority" ] && export XAUTHORITY="$HOME/.Xauthority"
+  command -v i3lock >/dev/null 2>&1 || sd apt-get install -y i3lock >/dev/null 2>&1
+  command -v i3lock >/dev/null 2>&1 || { echo pihub-nolocker; exit 0; }
+  i3lock -i "$IMG" -c 000000 >/tmp/pihub-lock.log 2>&1
+  sleep 1
+  pgrep -x i3lock >/dev/null && echo pihub-locked || echo "pihub-failed $(tail -1 /tmp/pihub-lock.log)"
+else echo pihub-nodisplay; fi`;
+const PI_HIDE = 'pkill -x swaylock 2>/dev/null; pkill -x i3lock 2>/dev/null; echo pihub-unlocked';
+function piShowNote(out) {
+  if (/pihub-locked/.test(out)) return { tried: true, shown: true };
+  if (/pihub-nolocker/.test(out)) return { tried: false, note: 'Could not install the lock program on that Pi (it needs the Pi password saved on the card, or passwordless sudo).' };
+  if (/pihub-nodisplay/.test(out)) return { tried: false, note: 'No desktop is running on that Pi, so there was no screen to lock.' };
+  if (/pihub-failed/.test(out)) return { tried: false, note: 'The Pi would not lock its screen: ' + out.split('pihub-failed')[1].trim().slice(0, 90) };
+  return { tried: false, note: 'The Pi did not confirm the lock.' };
+}
+async function lockHost(host, screenWanted, imageId) {
   host.locked = true;
   for (const [sid, v] of sftpSessions) if (v.hostId === host.id) closeSftp(sid);
   let screen = { tried: false };
   if (screenWanted) {
-    const cmd = SCREEN_LOCK[host.os === 'android' ? 'android' : host.os === 'windows' ? 'windows' : 'pi'];
+    const kind = host.os === 'android' ? 'android' : host.os === 'windows' ? 'windows' : 'pi';
+    const cmd = SCREEN_LOCK[kind];
+    const img = kind === 'pi' && imageId ? lockImagePath(imageId) : null;
     if (!cmd) screen = { tried: false, note: 'Windows PCs cannot be locked from here.' };
     else if (!host.secret) screen = { tried: false, note: 'No password or key is saved for this card, so the device screen was not touched.' };
-    else { try { await runOnHost(host, cmd, 8000); screen = { tried: true }; } catch (e) { screen = { tried: false, note: 'Could not reach the device to lock its screen: ' + String(e.message || e).slice(0, 80) }; } }
+    else if (img) {
+      try {
+        await runOnHost(host, PI_UPLOAD, 20000, fs.readFileSync(img));
+        const pw = host.authType === 'password' ? decrypt(host.secret) : '';
+        const out = await runOnHost(host, PI_SHOW, 90000, pw + '\n');
+        screen = piShowNote(out);
+        if (screen.shown) host.screenLocked = true;
+      } catch (e) { screen = { tried: false, note: 'Could not reach the device to lock its screen: ' + String(e.message || e).slice(0, 80) }; }
+    }
+    else { try { await runOnHost(host, cmd, 8000); screen = { tried: true, note: kind === 'android' && imageId ? 'Android boxes can only be put to sleep, not given a picture.' : undefined }; } catch (e) { screen = { tried: false, note: 'Could not reach the device to lock its screen: ' + String(e.message || e).slice(0, 80) }; } }
+    if (imageId && lockImagePath(imageId)) cfg.settings.lockImage = imageId;
   }
   return screen;
 }
@@ -525,7 +625,7 @@ app.post('/api/hosts/:id/lock', auth, async (req, res) => {
     if (!/^\d{4,12}$/.test(own)) return res.status(400).json({ error: 'The card PIN must be 4 to 12 digits.' });
     const salt = crypto.randomBytes(16).toString('hex'); host.pin = { salt, hash: pinHash(own, salt) };
   }
-  const screen = await lockHost(host, req.body?.screen !== false);
+  const screen = await lockHost(host, req.body?.screen !== false, String(req.body?.image || ''));
   saveConfig(cfg);
   res.json({ ok: true, screen });
 });
@@ -534,16 +634,19 @@ app.post('/api/lockdown', auth, async (req, res) => {
   if (!cfg.pin) return res.status(400).json({ error: 'Set the main PIN code first (🔒 PIN and lock at the bottom of the page).' });
   const ids = (Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(String).filter((id) => cfg.hosts.some((h) => h.id === id));
   cfg.lockdown = ids;
-  const results = await Promise.all(ids.map(async (id) => { const h = cfg.hosts.find((x) => x.id === id); const screen = await lockHost(h, !!req.body.screen); return { id, name: h.name, screen }; }));
+  const results = await Promise.all(ids.map(async (id) => { const h = cfg.hosts.find((x) => x.id === id); const screen = await lockHost(h, !!req.body.screen, String(req.body.image || '')); return { id, name: h.name, screen }; }));
   saveConfig(cfg);
   res.json({ ok: true, results });
 });
-app.post('/api/hosts/:id/unlock', auth, (req, res) => {
+app.post('/api/hosts/:id/unlock', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
   if (!pinOk(String((req.body || {}).pin || ''), host)) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'Wrong PIN code.' });
-  delete host.locked; saveConfig(cfg);
-  res.json({ ok: true });
+  delete host.locked;
+  let screen;
+  if (host.screenLocked) { try { await runOnHost(host, PI_HIDE, 10000); screen = 'unlocked'; delete host.screenLocked; } catch { screen = 'unreachable'; } }
+  saveConfig(cfg);
+  res.json({ ok: true, screen });
 });
 // ---------- settings + host status ----------
 const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, lockdown: cfg.lockdown || [], tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub' });
@@ -823,7 +926,7 @@ function parseDetails(out) {
   };
 }
 
-function runOnHost(host, cmd, ms = 12000) {
+function runOnHost(host, cmd, ms = 12000, input) {
   return new Promise((resolve, reject) => {
     const opts = { host: host.host, port: host.sshPort, username: host.username, readyTimeout: 8000 };
     try { if (host.authType === 'key') opts.privateKey = decrypt(host.secret); else opts.password = decrypt(host.secret); }
@@ -835,6 +938,7 @@ function runOnHost(host, cmd, ms = 12000) {
     conn.on('ready', () => conn.exec(cmd, (err, stream) => {
       if (err) return finish(err);
       let out = ''; stream.on('data', (d) => { out += d; }); stream.on('close', () => finish(null, out));
+      if (input !== undefined) stream.end(input);
     }));
     try { conn.connect(opts); } catch (e) { finish(e); }
   });

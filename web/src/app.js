@@ -499,7 +499,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) appl
 let hosts = [], services = [];
 async function refresh() {
   const [hs, ss, st] = await Promise.all([api('/api/hosts'), api('/api/services'), api('/api/settings').catch(() => ({ displayName: '' }))]);
-  hosts = hs; services = ss; lockdownIds = st.lockdown || []; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; greet();
+  hosts = hs; services = ss; lockdownIds = st.lockdown || []; lastLockImage = st.lockImage || ''; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; greet();
   const hl = $('#hostList'); hl.replaceChildren();
   shownHosts = hosts.filter((h) => !h.hidden);
   for (const h of shownHosts) {
@@ -864,6 +864,7 @@ function lockNow() {
 }
 $('#lockNow').addEventListener('click', lockNow);
 $('#lockdownBtn').addEventListener('click', lockdown);
+$('#openPics').addEventListener('click', () => pickLockImage(lastLockImage, true));
 for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'pointermove']) document.addEventListener(ev, () => { if (!isLocked()) lastActive = Date.now(); }, { passive: true, capture: true });
 setInterval(() => {
   if (!pinSet || isLocked() || $('#app').classList.contains('hidden')) return;
@@ -893,9 +894,86 @@ $('#openLock').addEventListener('click', async () => {
 async function unlockCard(h) {
   const r = await ask(`Unlock ${h.name}`, [{ name: 'pin', label: 'PIN code', type: 'password', autofocus: true }], 'Unlock', 'This card is locked. Type its own PIN, or the main PIN.');
   if (!r) return false;
-  try { await api(`/api/hosts/${h.id}/unlock`, { method: 'POST', body: { pin: r.pin } }); h.locked = false; refresh(); return true; }
+  try { const out = await api(`/api/hosts/${h.id}/unlock`, { method: 'POST', body: { pin: r.pin } }); h.locked = false; if (out.screen === 'unlocked') h.screenLocked = false; refresh(); if (out.screen === 'unreachable') alert('Unlocked in Pi Hub, but the Pi could not be reached to take its screen lock off. Its login password still unlocks it at the Pi.'); return true; }
   catch (e) { alert(e.message); return false; }
 }
+// ---- lock-screen pictures: pick, preview, upload ----
+let lastLockImage = '';
+const picCache = new Map();
+async function picUrl(id) {
+  if (picCache.has(id)) return picCache.get(id);
+  const r = await fetch('/api/lockimages/' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + token } });
+  if (!r.ok) throw new Error('Could not load the picture');
+  const u = URL.createObjectURL(await r.blob()); picCache.set(id, u); return u;
+}
+const PIC_TABS = [['all', 'All'], ['funny', '😂 Funny'], ['serious', '🧊 Serious'], ['scary', '👻 Scary'], ['mine', '⬆ Mine']];
+// manage=false: choose a picture to use (resolves {id} or {id:''} for no picture, null on cancel)
+// manage=true: just browse, preview, upload and delete
+function pickLockImage(current, manage = false) {
+  return new Promise(async (resolve) => {
+    let images = []; let sel = current || ''; let tab = 'all';
+    try { images = (await api('/api/lockimages')).images; } catch (e) { alert(e.message); return resolve(null); }
+    const dlg = el('dialog', { className: 'picdlg' });
+    const grid = el('div', { className: 'picgrid' });
+    const tabs = el('div', { className: 'pictabs' });
+    const status = el('div', { className: 'dim', style: 'min-height:1.3em;font-size:13px' });
+    const done = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+    const preview = async (id) => {
+      const u = await picUrl(id);
+      const ov = el('div', { className: 'picprev', onclick: () => ov.remove() },
+        el('img', { src: u }), el('div', { className: 'picprevbar', textContent: '👀 This is how it will look on the Pi\'s screen. Tap anywhere to close.' }));
+      dlg.append(ov);
+    };
+    const useBtn = el('button', { className: 'primary', textContent: manage ? 'Close' : 'Use this picture', onclick: () => (manage ? done(null) : sel ? done({ id: sel }) : (status.textContent = 'Tap a picture first.')) });
+    const prevBtn = el('button', { textContent: '👁 Preview', onclick: () => (sel ? preview(sel).catch((e) => (status.textContent = e.message)) : (status.textContent = 'Tap a picture first.')) });
+    const delBtn = el('button', { textContent: '🗑 Delete', onclick: async () => {
+      const im = images.find((x) => x.id === sel); if (!im || im.builtin) return;
+      if (!confirm(`Delete "${im.name}"?`)) return;
+      try { await api('/api/lockimages/' + im.id, { method: 'DELETE' }); images = images.filter((x) => x.id !== im.id); sel = ''; draw(); } catch (e) { status.textContent = e.message; }
+    } });
+    const file = el('input', { type: 'file', accept: 'image/*', style: 'display:none' });
+    const upBtn = el('button', { textContent: '⬆ Upload my own', onclick: () => file.click() });
+    file.onchange = async () => {
+      const f = file.files[0]; if (!f) return;
+      status.textContent = 'Preparing the picture…';
+      try {
+        const bmp = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That file is not a picture I can read.')); i.src = URL.createObjectURL(f); });
+        let data = '';
+        for (const maxW of [1920, 1280, 960]) {
+          const k = Math.min(1, maxW / bmp.naturalWidth);
+          const c = el('canvas', { width: Math.round(bmp.naturalWidth * k), height: Math.round(bmp.naturalHeight * k) });
+          c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+          data = c.toDataURL('image/png');
+          if (data.length < 8 * 1024 * 1024) break;
+        }
+        const name = f.name.replace(/\.[^.]+$/, '').slice(0, 40);
+        const r = await api('/api/lockimages', { method: 'POST', body: { name, data } });
+        images = (await api('/api/lockimages')).images; sel = r.id; tab = 'mine'; draw(); status.textContent = 'Uploaded. Tap Preview to see it.';
+      } catch (e) { status.textContent = 'Upload failed: ' + e.message; }
+      file.value = '';
+    };
+    const none = manage ? null : el('button', { textContent: 'No picture (normal lock)', onclick: () => done({ id: '' }) });
+    const cancel = el('button', { textContent: 'Cancel', onclick: () => done(null) });
+    function draw() {
+      tabs.replaceChildren(...PIC_TABS.map(([k, l]) => el('button', { className: 'pictab' + (k === tab ? ' on' : ''), textContent: l, onclick: () => { tab = k; draw(); } })));
+      const list = images.filter((x) => tab === 'all' || x.cat === tab);
+      grid.replaceChildren(...(list.length ? list.map((im) => {
+        const img = el('img', { alt: im.name });
+        picUrl(im.id).then((u) => { img.src = u; }).catch(() => {});
+        return el('div', { className: 'pic' + (im.id === sel ? ' sel' : ''), onclick: () => { sel = im.id; draw(); }, ondblclick: () => preview(im.id) }, img, el('div', { className: 'picname', textContent: im.name }));
+      }) : [el('div', { className: 'dim', textContent: tab === 'mine' ? 'Nothing uploaded yet. Tap "Upload my own".' : 'No pictures here.' })]));
+      const mineSel = images.find((x) => x.id === sel && !x.builtin);
+      delBtn.style.display = mineSel ? '' : 'none';
+    }
+    dlg.append(el('h2', { textContent: manage ? '🖼 Lock screen pictures' : '🖼 Choose the lock screen picture' }),
+      el('p', { className: 'dim', style: 'margin:0', textContent: manage ? 'Preview them, add your own, or delete ones you added. Double-tap a picture to preview it.' : 'This is shown on the Pi\'s own screen. Tap one, then Preview to see it full size before you commit.' }),
+      tabs, grid, status, el('div', { className: 'btns' }, useBtn, prevBtn, upBtn, delBtn, ...(none ? [none] : []), ...(manage ? [] : [cancel])), file);
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(null); });
+    document.body.append(dlg); draw(); dlg.showModal();
+  });
+}
+const screenResult = (s) => (s?.shown ? 'the picture is on the Pi\'s screen' : s?.tried ? 'screen lock sent' : String(s?.note || '').replace(/\.$/, ''));
+
 async function lockCard(h) {
   if (!pinSet) { alert('Set the main PIN code first: tap 🔒 PIN and lock at the bottom of the page.'); return; }
   const r = await ask(`Lock ${h.name}`, [
@@ -904,10 +982,12 @@ async function lockCard(h) {
   ], 'Lock', 'Pi Hub will refuse Terminal, Files and Desktop for this card until the PIN is entered. The main PIN always unlocks it too.');
   if (!r) return;
   if (r.pin && !/^\d{4,12}$/.test(r.pin)) { alert('The card PIN must be 4 to 12 digits. Nothing was locked.'); return; }
+  let image = '';
+  if (r.screen && h.os !== 'windows' && h.os !== 'android') { const p = await pickLockImage(lastLockImage); if (!p) return; image = p.id; if (image) lastLockImage = image; }
   try {
-    const out = await api(`/api/hosts/${h.id}/lock`, { method: 'POST', body: { pin: r.pin, screen: r.screen } });
-    h.locked = true; refresh();
-    if (r.screen) alert(out.screen?.tried ? 'Locked in Pi Hub. The device was asked to lock its screen. A Pi running Raspberry Pi OS only locks if it has a lock screen installed.' : 'Locked in Pi Hub. ' + (out.screen?.note || ''));
+    const out = await api(`/api/hosts/${h.id}/lock`, { method: 'POST', body: { pin: r.pin, screen: r.screen, image } });
+    h.locked = true; if (out.screen?.shown) h.screenLocked = true; refresh();
+    if (r.screen) alert('Locked in Pi Hub. ' + (screenResult(out.screen) ? 'Screen: ' + screenResult(out.screen) + '.' : ''));
   } catch (e) { alert(e.message); }
 }
 
@@ -922,10 +1002,12 @@ async function lockdown() {
   if (!r) return;
   const ids = hosts.filter((h) => r['c_' + h.id]).map((h) => h.id);
   if (!ids.length) { alert('No cards ticked, so nothing was locked.'); return; }
+  let image = '';
+  if (r.screen) { const p = await pickLockImage(lastLockImage); if (!p) return; image = p.id; if (image) lastLockImage = image; }
   try {
-    const out = await api('/api/lockdown', { method: 'POST', body: { ids, screen: r.screen } });
+    const out = await api('/api/lockdown', { method: 'POST', body: { ids, screen: r.screen, image } });
     lockdownIds = ids;
-    const lines = out.results.map((x) => '• ' + x.name + (r.screen ? (x.screen?.tried ? ': locked, screen lock sent' : ': locked in Pi Hub. ' + (x.screen?.note || '')) : ': locked'));
+    const lines = out.results.map((x) => '• ' + x.name + (r.screen ? (': locked. ' + (screenResult(x.screen) ? 'Screen: ' + screenResult(x.screen) + '.' : '')) : ': locked'));
     await refresh();
     alert('Lockdown done.\n\n' + lines.join('\n'));
   } catch (e) { alert(e.message); }

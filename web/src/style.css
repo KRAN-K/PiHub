@@ -249,3 +249,18 @@ header .hright{margin-left:auto}
 body.hasupd #checkUpdates{display:none}
 .updateinfo:has(button.primary) .uline.new,.updateinfo:has(button.primary) .uline.ok,.updateinfo:has(button.primary) .uline.dim:first-child{display:none}
 header .updateinfo.topupd button.primary{background:#e0546a;border-color:#e0546a;color:#fff;font-weight:700;padding:9px 16px;font-size:15px}
+
+.picdlg{border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text);padding:16px;width:min(94vw,760px);max-height:92vh;overflow:auto;position:fixed}
+.picdlg::backdrop{background:rgba(0,0,0,.6)}
+.picdlg h2{margin:0 0 6px}
+.pictabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.pictab.on{background:var(--accent,#e0546a);border-color:transparent;color:#fff}
+.picgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-height:46vh;overflow:auto;padding:2px}
+.pic{border:2px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer;background:#000}
+.pic.sel{border-color:#2fbf71;box-shadow:0 0 0 2px #2fbf71}
+.pic img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#111}
+.picname{font-size:12px;padding:4px 6px;text-align:center;background:var(--panel)}
+.picdlg .btns{margin-top:12px;flex-wrap:wrap}
+.picprev{position:fixed;inset:0;z-index:100000;background:#000;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.picprev img{width:100%;height:100%;object-fit:cover}
+.picprevbar{position:absolute;bottom:0;left:0;right:0;padding:10px 14px;background:rgba(0,0,0,.7);color:#fff;font-size:14px;text-align:center}
