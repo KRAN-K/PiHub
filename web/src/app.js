@@ -282,8 +282,9 @@ const driveUse = (d) => { // used / total across mounted partitions
 const driveTitle = (h, d) => h.driveNames?.[d.key] || (d.isBoot ? 'Boot drive' : (d.parts.find((p) => p.label)?.label || d.model || d.device));
 const detailCache = {};
 const DEVICE_TYPES = ['Pi 5', 'Pi 4', 'Pi 3', 'Pi Zero 2 W', 'PC', 'Laptop', 'Phone', 'Tablet', 'TV box'];
+const typeGuess = {};
 function devParts(h, autoType, autoOs) {
-  const type = h.deviceType || autoType || h.autoType || '';
+  const type = h.deviceType || autoType || h.autoType || typeGuess[h.id] || '';
   const os = h.os === 'android' ? 'Android' : h.os === 'windows' ? 'Windows' : (autoOs || h.autoOs || 'Linux');
   return { type, os };
 }
@@ -572,6 +573,7 @@ async function loadStatus() {
   for (const h of hosts) {
     const dot = document.getElementById('dot-' + h.id);
     const s = st[h.id]; if (!dot || !s) continue;
+    if (s.guess && typeGuess[h.id] !== s.guess) { typeGuess[h.id] = s.guess; const tb = document.getElementById('ty-' + h.id); if (tb && !h.deviceType && !h.autoType) tb.replaceChildren(...devBadgeEls(h)); }
     dot.className = 'dot ' + (s.online ? 'on' : 'off');
     dot.title = s.online ? 'Online' : 'Offline';
     const ts = document.getElementById('ts-' + h.id);

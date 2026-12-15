@@ -608,6 +608,10 @@ const tcpUp = (host, port, ms = 2500) => new Promise((resolve) => {
   const done = (v) => { sock.destroy(); resolve(v); };
   sock.setTimeout(ms, () => done(false)); sock.on('connect', () => done(true)); sock.on('error', () => done(false));
 });
+const guessType = (...names) => {
+  for (const n of names) { const m = /(?:raspberry[-\s_]?pi|rpi|\bpi)[-\s_]?(5|4|3|zero(?:[-\s_]?2)?)/i.exec(String(n || '')); if (m) return 'Pi ' + m[1].replace(/[-_]/g, ' ').replace(/^zero/i, 'Zero'); }
+  return null;
+};
 app.get('/api/hosts/status', auth, async (_req, res) => {
   let tail = [];
   try { tail = tailnetDevices(JSON.parse(await tsCmd(['status', '--json'])), cfg.hosts); } catch {}
@@ -619,6 +623,7 @@ app.get('/api/hosts/status', auth, async (_req, res) => {
     out[h.id] = {
       online: d ? !!d.online : await tcpUp(h.host, h.sshPort || 22), via: d ? 'tailscale' : 'ssh',
       ts: d ? (d.online ? 'running' : 'offline') : 'none', lastSeen: d?.lastSeen || null, gateway: gw,
+      guess: h.os === 'windows' ? null : guessType(h.name, d?.name, d?.dns),
     };
   }));
   res.json(out);
