@@ -589,7 +589,7 @@ function tailnetDevices(json, hosts) {
     const dns = String(d.DNSName || '').replace(/\.$/, '');
     return {
       name: d.HostName || dns.split('.')[0] || ip, ip, dns, os: mapOs(d.OS), osName: d.OS || '',
-      online: !!d.Online || !!d.__self, self: !!d.__self,
+      online: !!d.Online || !!d.__self, self: !!d.__self, lastSeen: d.LastSeen && !String(d.LastSeen).startsWith('0001') ? d.LastSeen : null,
       added: [ip, dns, (d.HostName || '').toLowerCase()].some((x) => x && known.has(String(x).toLowerCase())),
     };
   }).filter((d) => d.ip).sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name));
@@ -611,8 +611,12 @@ app.get('/api/hosts/status', auth, async (_req, res) => {
   const out = {};
   await Promise.all(cfg.hosts.map(async (h) => {
     const key = String(h.host).toLowerCase();
-    const d = tail.find((x) => [x.ip, x.dns, x.name].some((v) => v && String(v).toLowerCase() === key));
-    out[h.id] = d ? { online: !!d.online, via: 'tailscale' } : { online: await tcpUp(h.host, h.sshPort || 22), via: 'ssh' };
+    const gw = isGatewayHost(h);
+    const d = (gw && tail.find((x) => x.self)) || tail.find((x) => [x.ip, x.dns, x.name].some((v) => v && String(v).toLowerCase() === key));
+    out[h.id] = {
+      online: d ? !!d.online : await tcpUp(h.host, h.sshPort || 22), via: d ? 'tailscale' : 'ssh',
+      ts: d ? (d.online ? 'running' : 'offline') : 'none', lastSeen: d?.lastSeen || null, gateway: gw,
+    };
   }));
   res.json(out);
 });

@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.25
+- **Tailscale line on every card.** Each card now says whether its device is on your Tailscale network and running ("Tailscale: running ✓"), or not running / device off with when it was last seen, or not a tailnet device at all. The Pi that runs Pi Hub is marked "🏠 Runs Pi Hub". Web and Pi only; the v2.24 app is still current.
+
 ## v2.24
 - **Online / offline.** Every card shows a green or red dot with "Online" or "Offline" (Tailscale's own view of the device), refreshed every 30 seconds and with ↻ Status.
 - **Hide cards.** The ✕ on a card hides it; "Hidden devices" under the list brings it back. Saved on the Pi, so every browser and the app agree.

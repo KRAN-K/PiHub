@@ -479,6 +479,7 @@ async function refresh() {
         el('span', { className: 'hide', title: 'Hide this card (bring it back from "Hidden devices" below)', textContent: '✕', onclick: async () => { try { await api(`/api/hosts/${h.id}/view`, { method: 'POST', body: { hidden: true } }); refresh(); } catch (e) { alert(e.message); } } })),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
+      el('small', { className: 'tsline', id: 'ts-' + h.id }),
       el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: '' }),
       el('div', { className: 'btns' },
         el('button', { textContent: '💻 Terminal', onclick: () => openTerminal(h) }),
@@ -527,6 +528,7 @@ function renderHidden() {
     ...hid.map((h) => el('div', { className: 'hrow' }, el('span', { textContent: h.name }),
       el('button', { textContent: 'Show again', onclick: async () => { try { await api(`/api/hosts/${h.id}/view`, { method: 'POST', body: { hidden: false } }); refresh(); } catch (e) { alert(e.message); } } })))));
 }
+const ago_ = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return isNaN(m) ? '' : m < 2 ? 'just now' : m < 120 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
 // green dot = online, red = offline (Tailscale's own view of the device; a network check for devices outside Tailscale)
 async function loadStatus() {
   let st = {};
@@ -537,6 +539,15 @@ async function loadStatus() {
     dot.className = 'dot ' + (s.online ? 'on' : 'off');
     dot.title = s.online ? 'Online' : 'Offline';
     if (lab) { lab.textContent = s.online ? 'Online' : 'Offline'; lab.className = 'onl ' + (s.online ? 'on' : 'off'); }
+    const ts = document.getElementById('ts-' + h.id);
+    if (ts) {
+      const ago = s.lastSeen ? ago_(s.lastSeen) : '';
+      const t = s.ts === 'running' ? 'Tailscale: running ✓'
+        : s.ts === 'offline' ? `Tailscale: not running, or the device is off${ago ? ' (last seen ' + ago + ')' : ''}`
+        : 'Tailscale: this card is not a device on your tailnet';
+      ts.textContent = (s.gateway ? '🏠 Runs Pi Hub · ' : '') + t;
+      ts.className = 'tsline ' + (s.ts === 'running' ? 'on' : s.ts === 'offline' ? 'off' : 'warn');
+    }
   }
 }
 
