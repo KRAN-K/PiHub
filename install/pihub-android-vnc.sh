@@ -39,8 +39,17 @@ start() {
   fi
   case "$VP" in ''|*[!A-Za-z0-9]*) echo "Use letters and numbers only (and not empty)."; exit 1;; esac
   K=$(key); [ ${#K} -ge 8 ] || { echo "Can't read droidVNC-NG's access key. Open the app once, then try again."; exit 1; }
-  # let droidVNC-NG record the screen without the "Start recording?" popup, so it never drops into slow fallback mode
-  su -c "cmd appops set $PKG PROJECT_MEDIA allow" >/dev/null 2>&1
+  # root lets us grant droidVNC-NG everything it asks for, so nothing waits on a popup:
+  # screen recording (stays in fast mode), draw-over-apps (start on boot), notifications, and the Input accessibility service (keyboard and mouse control)
+  su -c "cmd appops set $PKG PROJECT_MEDIA allow; cmd appops set $PKG SYSTEM_ALERT_WINDOW allow; pm grant $PKG android.permission.POST_NOTIFICATIONS" >/dev/null 2>&1
+  local S="$PKG/$PKG.InputService" C
+  C=$(su -c "settings get secure enabled_accessibility_services" 2>/dev/null)
+  case "$C" in
+    *"$S"*) ;;
+    ""|null) su -c "settings put secure enabled_accessibility_services $S" >/dev/null 2>&1 ;;
+    *) su -c "settings put secure enabled_accessibility_services $C:$S" >/dev/null 2>&1 ;;
+  esac
+  su -c "settings put secure accessibility_enabled 1" >/dev/null 2>&1
   su -c "am start-foreground-service -n $PKG/.MainService -a $PKG.ACTION_START --es $PKG.EXTRA_ACCESS_KEY $K --ei $PKG.EXTRA_PORT $PORT --es $PKG.EXTRA_PASSWORD $VP --es $PKG.EXTRA_INTERFACE $IF" >/dev/null 2>&1
   sleep 6
   if up "$IP"; then echo "SHARING IS ON, only on Tailscale ($IP:$PORT)"; else echo "SHARING IS OFF - it didn't start. Is the box unlocked? (droidVNC may be waiting on a permission.)"; exit 1; fi

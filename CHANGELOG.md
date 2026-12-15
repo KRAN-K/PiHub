@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.50
+- `pihub-vnc start` (rooted Android) now also grants droidVNC-NG draw-over-apps, notifications and turns on its Input accessibility service, so it starts without any popup and keyboard and mouse control work.
+
 ## v2.49
 - Android screen sharing: `pihub-vnc start` now grants droidVNC-NG the screen-recording permission (root) so it stays in fast mode and the "Slow fallback screen capture" popup stops appearing.
 - Desktop on an Android card that has no screen sharing now says what to do instead of just "Is VNC enabled?".
