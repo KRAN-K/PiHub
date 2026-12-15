@@ -244,3 +244,8 @@ header .hright{margin-left:auto}
 .tile.lockedcard{border-color:#e0344f;opacity:.85}
 .mk.lock{color:#ff6b81}
 #lockNow{padding:8px 10px}
+
+/* when an update is waiting: one button only (no separate 'Update available' + 'Update now') */
+body.hasupd #checkUpdates{display:none}
+.updateinfo:has(button.primary) .uline.new,.updateinfo:has(button.primary) .uline.ok,.updateinfo:has(button.primary) .uline.dim:first-child{display:none}
+header .updateinfo.topupd button.primary{background:#e0546a;border-color:#e0546a;color:#fff;font-weight:700;padding:9px 16px;font-size:15px}

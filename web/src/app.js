@@ -1176,6 +1176,7 @@ function setUpdState(kind, tip) {
   const b = $('#checkUpdates');
   updLabel = kind === 'new' ? ['⬆', 'Update available'] : kind === 'ok' ? ['✓', 'Up to date'] : ['🔄', 'Updates'];
   paintUpd(b, updLabel); b.title = tip || 'Check for updates and install them';
+  document.body.classList.toggle('hasupd', kind === 'new');
   b.classList.toggle('updnew', kind === 'new'); b.classList.toggle('updok', kind === 'ok');
 }
 async function checkUpdates() {
@@ -1204,7 +1205,7 @@ async function checkUpdates() {
         const manual = 'cd ~/pi-hub && git pull && (cd web && npm run build) && sudo systemctl restart pihub';
         const status = el('div', { className: 'uline dim' });
         const both = appUpdate && !!apk;
-        const upBtn = el('button', { className: 'primary', textContent: both ? '⬇ Update now (Pi, then app)' : '⬇ Update Pi now', onclick: async () => {
+        const upBtn = el('button', { className: 'primary', textContent: both ? `⬇ Update all ${latest}` : `⬇ Update ${latest}`, onclick: async () => {
           if (both) { try { sessionStorage.setItem('pihub.thenApp', apk.browser_download_url); } catch {} }
           upBtn.disabled = true; status.className = 'uline'; status.textContent = 'Updating the Pi… this takes about a minute. Keep this open.';
           try {
@@ -1235,7 +1236,7 @@ async function checkUpdates() {
     const gwNew = gw && newer(parseVer(latest), parseVer(gw));
     setUpdState(appUpdate || gwNew ? 'new' : 'ok', `Latest release ${latest}`);
     if (appUpdate && apk && !piBtnShown) {
-      info.append(el('button', { className: 'primary', textContent: '⬇ Update app now', onclick: () => window.PiHubNative.installUpdate(apk.browser_download_url) }));
+      info.append(el('button', { className: 'primary', textContent: `⬇ Update app ${latest}`, onclick: () => window.PiHubNative.installUpdate(apk.browser_download_url) }));
     }
   } catch (e) {
     line(`Could not check for updates: ${e.message}. This needs internet access, not just Tailscale.`, 'bad');
@@ -1249,7 +1250,7 @@ new MutationObserver(() => {
   const i = $('#updateInfo');
   if (i.childElementCount && !i.querySelector('button.primary') && !$('#checkUpdates').disabled) updHide = setTimeout(() => i.replaceChildren(), 7000);
 }).observe($('#updateInfo'), { childList: true });
-document.addEventListener('click', (e) => { const i = $('#updateInfo'); if (i.childElementCount && !i.contains(e.target) && !e.target.closest('#checkUpdates') && !i.querySelector('button:disabled')) i.replaceChildren(); });
+document.addEventListener('click', (e) => { const i = $('#updateInfo'); if (i.childElementCount && !i.contains(e.target) && !e.target.closest('#checkUpdates') && !i.querySelector('button')) i.replaceChildren(); });
 
 
 // ---- automatic update check when the app is opened (and quietly every 30 minutes) ----
@@ -1267,12 +1268,14 @@ async function autoUpdateCheck(quiet) {
     if (nativeVer && newer(parseVer(latest), parseVer(nativeVer))) parts.push(`Android app: v${nativeVer} → ${latest}`);
     if (gw && newer(parseVer(latest), parseVer(gw))) parts.push(`Pi Hub on the Pi (also used by the browser extension): v${gw} → ${latest}`);
     setUpdState(parts.length ? 'new' : 'ok', `Latest release ${latest}`);
-    if (!parts.length || quiet) return;
+    if (!parts.length) return;
+    const upd = $('#updateInfo');
+    if (!upd.querySelector('button') && !$('#checkUpdates').disabled) await checkUpdates();   // puts the single Update button in the top bar
+    if (quiet) return;
     const go = await ask('Update available', [], 'Update now',
       `${parts.join('\n')}\n\nInstall it now, or leave it until the next time you open Pi Hub?`, 'Next time I open it');
     if (!go) return;
     activate(null);
-    await checkUpdates();
     // start whatever the update panel offers: the Pi first (it reloads this page), then the app
     for (const b of $('#updateInfo').querySelectorAll('button.primary')) { b.click(); await new Promise((ok) => setTimeout(ok, 500)); }
   } catch {}

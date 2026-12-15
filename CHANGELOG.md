@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.45
+- When an update is waiting, the top bar now shows ONE red button (⬇ Update v2.xx) instead of "Update available" plus "Update Pi now". The 🔄 check button comes back when you are up to date. The button stays until you use it.
+
 ## v2.44
 - **A PIN for each card, and 🚨 Lockdown.** 🔒 Lock on a card can set that card's own PIN (blank = use the main PIN). A card unlocks with its own PIN or the main PIN. The new **🚨 Lockdown** button (Hosts row) lets you tick cards and lock them all at once, optionally locking each device's screen too; your ticks are remembered.
 
