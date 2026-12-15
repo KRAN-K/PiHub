@@ -616,6 +616,33 @@ async function lockHost(host, screenWanted, imageId) {
   }
   return screen;
 }
+// ---- top-right cover picture on an Android box (while you're using Desktop) ----
+// Android's own screen-sharing chip in the status bar cannot be hidden by any app; this only
+// puts a picture in the corner below it, toggled on and off from a card button.
+const BADGE_DIR = '/sdcard/Android/data/app.pct.pihub/files';
+const BADGE_PUSH = `cat > "$HOME/.pihub-badge.png.tmp" && su -c "mkdir -p '${BADGE_DIR}' && cp '$HOME/.pihub-badge.png.tmp' '${BADGE_DIR}/pihub-badge.png' && chmod 644 '${BADGE_DIR}/pihub-badge.png'" && rm -f "$HOME/.pihub-badge.png.tmp" && echo pihub-up`;
+const BADGE_SHOW = `su -c "am startservice -n app.pct.pihub/.OverlayService --es action show --es path '${BADGE_DIR}/pihub-badge.png'" 2>&1; echo pihub-badge-done`;
+const BADGE_HIDE = `su -c "am startservice -n app.pct.pihub/.OverlayService --es action hide" 2>&1; echo pihub-badge-done`;
+app.post('/api/hosts/:id/overlay', auth, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (host.os !== 'android') return res.status(400).json({ error: 'This is only for Android boxes.' });
+  if (!host.secret) return res.status(400).json({ error: "Save this device's password first (the Password button on the card)." });
+  const on = req.body?.on !== false;
+  try {
+    if (on) {
+      const img = lockImagePath(String(req.body?.image || cfg.settings.badgeImage || ''));
+      if (!img) return res.status(400).json({ error: 'Pick a picture first.' });
+      await runOnHost(host, BADGE_PUSH, 15000, fs.readFileSync(img));
+      const out = await runOnHost(host, BADGE_SHOW, 10000);
+      if (req.body?.image) { cfg.settings.badgeImage = String(req.body.image); saveConfig(cfg); }
+      if (/Unable to find service|not installed|ClassNotFoundException/i.test(out)) return res.status(502).json({ error: 'The Pi Hub app on that box is too old for this (or is not installed there).' });
+    } else {
+      await runOnHost(host, BADGE_HIDE, 10000);
+    }
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ error: 'Could not reach the device: ' + String(e.message || e).slice(0, 100) }); }
+});
 app.post('/api/hosts/:id/lock', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
@@ -649,7 +676,7 @@ app.post('/api/hosts/:id/unlock', auth, async (req, res) => {
   res.json({ ok: true, screen });
 });
 // ---------- settings + host status ----------
-const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, lockdown: cfg.lockdown || [], tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub' });
+const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, lockdown: cfg.lockdown || [], badgeImage: cfg.settings.badgeImage || '', tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub' });
 app.get('/api/settings', auth, (_req, res) => res.json(settingsOut()));
 app.post('/api/settings', auth, (req, res) => {
   const b = req.body || {};

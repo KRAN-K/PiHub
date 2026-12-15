@@ -499,7 +499,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) appl
 let hosts = [], services = [];
 async function refresh() {
   const [hs, ss, st] = await Promise.all([api('/api/hosts'), api('/api/services'), api('/api/settings').catch(() => ({ displayName: '' }))]);
-  hosts = hs; services = ss; lockdownIds = st.lockdown || []; lastLockImage = st.lockImage || ''; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; greet();
+  hosts = hs; services = ss; lockdownIds = st.lockdown || []; lastLockImage = st.lockImage || ''; lastBadgeImage = st.badgeImage || ''; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; greet();
   const hl = $('#hostList'); hl.replaceChildren();
   shownHosts = hosts.filter((h) => !h.hidden);
   for (const h of shownHosts) {
@@ -525,6 +525,7 @@ async function refresh() {
         el('button', { textContent: 'ℹ️ Details', onclick: () => showDetails(h) }),
         ...(h.authType === 'key' ? [] : [el('button', { textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
+        ...(h.os === 'android' ? [el('button', { textContent: h.badgeOn ? '🫥 Hide cover' : '🫥 Cover badge', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) })] : []),
         el('button', { textContent: '✏️ Edit', onclick: () => editHost(h) }),
       )));
   }
@@ -909,7 +910,7 @@ async function picUrl(id) {
 const PIC_TABS = [['all', 'All'], ['funny', '😂 Funny'], ['serious', '🧊 Serious'], ['scary', '👻 Scary'], ['mine', '⬆ Mine']];
 // manage=false: choose a picture to use (resolves {id} or {id:''} for no picture, null on cancel)
 // manage=true: just browse, preview, upload and delete
-function pickLockImage(current, manage = false) {
+function pickLockImage(current, manage = false, titles = null) {
   return new Promise(async (resolve) => {
     let images = []; let sel = current || ''; let tab = 'all';
     try { images = (await api('/api/lockimages')).images; } catch (e) { alert(e.message); return resolve(null); }
@@ -965,14 +966,30 @@ function pickLockImage(current, manage = false) {
       const mineSel = images.find((x) => x.id === sel && !x.builtin);
       delBtn.style.display = mineSel ? '' : 'none';
     }
-    dlg.append(el('h2', { textContent: manage ? '🖼 Lock screen pictures' : '🖼 Choose the lock screen picture' }),
-      el('p', { className: 'dim', style: 'margin:0', textContent: manage ? 'Preview them, add your own, or delete ones you added. Double-tap a picture to preview it.' : 'This is shown on the Pi\'s own screen. Tap one, then Preview to see it full size before you commit.' }),
+    dlg.append(el('h2', { textContent: titles ? titles.h : (manage ? '🖼 Lock screen pictures' : '🖼 Choose the lock screen picture') }),
+      el('p', { className: 'dim', style: 'margin:0', textContent: titles ? titles.p : (manage ? 'Preview them, add your own, or delete ones you added. Double-tap a picture to preview it.' : 'This is shown on the Pi\'s own screen. Tap one, then Preview to see it full size before you commit.') }),
       tabs, grid, status, el('div', { className: 'btns' }, useBtn, prevBtn, upBtn, delBtn, ...(none ? [none] : []), ...(manage ? [] : [cancel])), file);
     dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(null); });
     document.body.append(dlg); draw(); dlg.showModal();
   });
 }
 const screenResult = (s) => (s?.shown ? 'the picture is on the Pi\'s screen' : s?.tried ? 'screen lock sent' : String(s?.note || '').replace(/\.$/, ''));
+
+// ---- cover badge on an Android box, while you're using Desktop on it ----
+let lastBadgeImage = '';
+const BADGE_TITLES = { h: '🫥 Choose the cover picture', p: 'Shown in the top-right corner of the box while the badge is on. It cannot cover Android\'s own screen-sharing chip in the status bar \u2014 only Android itself draws that \u2014 but it keeps the corner from drawing the eye.' };
+async function toggleBadge(h) {
+  if (h.badgeOn) {
+    try { await api(`/api/hosts/${h.id}/overlay`, { method: 'POST', body: { on: false } }); h.badgeOn = false; refresh(); }
+    catch (e) { alert(e.message); }
+    return;
+  }
+  const p = await pickLockImage(lastBadgeImage, false, BADGE_TITLES);
+  if (!p || !p.id) return;
+  lastBadgeImage = p.id;
+  try { await api(`/api/hosts/${h.id}/overlay`, { method: 'POST', body: { on: true, image: p.id } }); h.badgeOn = true; refresh(); }
+  catch (e) { alert(e.message); }
+}
 
 async function lockCard(h) {
   if (!pinSet) { alert('Set the main PIN code first: tap 🔒 PIN and lock at the bottom of the page.'); return; }
