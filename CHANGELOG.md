@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.37
+- Device type and OS now show on every card, as coloured chips (Pi OS pink, Android green, Windows blue, Linux amber). Pis with a saved password get their model and OS looked up when the page loads (this was missing before, so the first two cards showed nothing).
+
 ## v2.36
 - **Android app: silent update on rooted boxes.** If the box has root (Magisk), the update installs with no installer screen and no Play Protect prompt, then Pi Hub reopens itself. Boxes without root still use the normal installer screen.
 

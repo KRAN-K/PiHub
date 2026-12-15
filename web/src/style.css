@@ -231,3 +231,10 @@ header .hright{margin-left:auto}
 .notearea{width:100%;box-sizing:border-box;margin-top:6px;background:#12151b;color:var(--fg,#e8e8ea);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:14px;resize:vertical}
 .devtype{display:block;color:var(--dim);font-weight:600;margin:2px 0 4px}
 .devtype:empty{display:none}
+.devtype{display:flex;flex-wrap:wrap;gap:6px}
+.dchip{font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;border:1px solid transparent}
+.dtype{background:#262b36;color:#c9d1dd;border-color:#394152}
+.dos.pios{background:rgba(199,54,95,.18);color:#ff7a9c;border-color:rgba(199,54,95,.55)}
+.dos.android{background:rgba(61,220,132,.15);color:#3ddc84;border-color:rgba(61,220,132,.5)}
+.dos.windows{background:rgba(74,163,255,.16);color:#6db6ff;border-color:rgba(74,163,255,.5)}
+.dos.linux{background:rgba(224,169,59,.16);color:#e8be5f;border-color:rgba(224,169,59,.5)}

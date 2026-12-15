@@ -282,18 +282,31 @@ const driveUse = (d) => { // used / total across mounted partitions
 const driveTitle = (h, d) => h.driveNames?.[d.key] || (d.isBoot ? 'Boot drive' : (d.parts.find((p) => p.label)?.label || d.model || d.device));
 const detailCache = {};
 const DEVICE_TYPES = ['Pi 5', 'Pi 4', 'Pi 3', 'Pi Zero 2 W', 'PC', 'Laptop', 'Phone', 'Tablet', 'TV box'];
-function devBadgeText(h, autoType, autoOs) {
+function devParts(h, autoType, autoOs) {
   const type = h.deviceType || autoType || h.autoType || '';
-  const os = h.os === 'android' ? 'Android' : h.os === 'windows' ? 'Windows' : (autoOs || h.autoOs || (h.os === 'pi' ? 'Linux / Pi OS' : ''));
-  return [type, os].filter(Boolean).join(' · ');
+  const os = h.os === 'android' ? 'Android' : h.os === 'windows' ? 'Windows' : (autoOs || h.autoOs || 'Linux');
+  return { type, os };
+}
+const osClass = (os) => /pi os/i.test(os) ? 'pios' : /android/i.test(os) ? 'android' : /windows/i.test(os) ? 'windows' : 'linux';
+function devBadgeEls(h, autoType, autoOs) {
+  const { type, os } = devParts(h, autoType, autoOs);
+  return [
+    ...(type ? [el('span', { className: 'dchip dtype', textContent: type })] : []),
+    ...(os ? [el('span', { className: 'dchip dos ' + osClass(os), textContent: os })] : []),
+  ];
 }
 function paintBadge(h, auto) {
   const b = document.getElementById('ty-' + h.id); if (!b) return;
   const m = (auto?.model || '').replace(/\0/g, ''), r = /Raspberry Pi\s+(Zero(?:\s*2)?(?:\s*W)?|\d+[A-Za-z]*)/i.exec(m);
   const at = r ? 'Pi ' + r[1].replace(/\s+/g, ' ').trim() : '';
   const ao = /raspberry|raspbian/i.test(auto?.osName || '') ? 'Pi OS' : (auto?.osName || '');
-  const t = devBadgeText(h, at, ao);
-  b.textContent = t ? '🏷 ' + t : '';
+  b.replaceChildren(...devBadgeEls(h, at, ao));
+}
+// model + OS of each Pi that has a saved password (cached on the Pi after the first time)
+async function loadBadges(hs) {
+  await Promise.all(hs.filter((h) => h.hasSecret && h.os !== 'android' && h.os !== 'windows').map(async (h) => {
+    try { paintBadge(h, (await api(`/api/hosts/${h.id}/details`)).auto); } catch {}
+  }));
 }
 async function loadDetailLines(hs) {
   await Promise.all(hs.map(async (h) => {
@@ -496,7 +509,7 @@ async function refresh() {
           el('span', { className: 'hide', title: 'Hide this card (bring it back from "Hidden devices" below)', textContent: '✕', onclick: async () => { try { await api(`/api/hosts/${h.id}/view`, { method: 'POST', body: { hidden: true } }); refresh(); } catch (e) { alert(e.message); } } }))),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
-      el('small', { className: 'devtype', id: 'ty-' + h.id, textContent: devBadgeText(h) ? '🏷 ' + devBadgeText(h) : '' }),
+      el('small', { className: 'devtype', id: 'ty-' + h.id }, ...devBadgeEls(h)),
       el('small', { className: 'tsline', id: 'ts-' + h.id }),
       el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: '' }),
       noteBox(h),
@@ -523,6 +536,7 @@ async function refresh() {
   renderHidden();
   paintMarks();
   if (myIp === null) loadWhoami();
+  loadBadges(hosts);
   loadStats(hosts);
   loadStatus();
 }
