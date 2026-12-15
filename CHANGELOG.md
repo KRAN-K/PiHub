@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.42
+- **Desktop button on Windows cards.** Works with a VNC server on the PC (e.g. TightVNC, port 5900); Pi Hub asks for the VNC password each time.
+
 ## v2.41
 - **🔑 Password button on every card** (not on key-login cards). Set or replace the saved password for just that card, remove it (ask every time), or test a password once without saving it. After saving, it tests the login and tells you if it worked. New `POST /api/hosts/:id/passtest`.
 

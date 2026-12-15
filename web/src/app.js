@@ -520,7 +520,7 @@ async function refresh() {
       el('div', { className: 'btns' },
         el('button', { textContent: '💻 Terminal', onclick: () => openTerminal(h) }),
         el('button', { textContent: '📁 Files', onclick: () => openFiles(h) }),
-        ...(h.os === 'windows' ? [] : [el('button', { textContent: '🖥 Desktop', onclick: () => openDesktop(h) })]),
+        el('button', { textContent: '🖥 Desktop', onclick: () => openDesktop(h) }),
         el('button', { textContent: 'ℹ️ Details', onclick: () => showDetails(h) }),
         ...(h.authType === 'key' ? [] : [el('button', { textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         el('button', { textContent: '✏️ Edit', onclick: () => editHost(h) }),
