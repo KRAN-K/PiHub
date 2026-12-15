@@ -499,7 +499,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) appl
 let hosts = [], services = [];
 async function refresh() {
   const [hs, ss, st] = await Promise.all([api('/api/hosts'), api('/api/services'), api('/api/settings').catch(() => ({ displayName: '' }))]);
-  hosts = hs; services = ss; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; greet();
+  hosts = hs; services = ss; lockdownIds = st.lockdown || []; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; greet();
   const hl = $('#hostList'); hl.replaceChildren();
   shownHosts = hosts.filter((h) => !h.hidden);
   for (const h of shownHosts) {
@@ -863,6 +863,7 @@ function lockNow() {
   setTimeout(() => pin.focus(), 50);
 }
 $('#lockNow').addEventListener('click', lockNow);
+$('#lockdownBtn').addEventListener('click', lockdown);
 for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'pointermove']) document.addEventListener(ev, () => { if (!isLocked()) lastActive = Date.now(); }, { passive: true, capture: true });
 setInterval(() => {
   if (!pinSet || isLocked() || $('#app').classList.contains('hidden')) return;
@@ -890,20 +891,43 @@ $('#openLock').addEventListener('click', async () => {
 });
 
 async function unlockCard(h) {
-  const r = await ask(`Unlock ${h.name}`, [{ name: 'pin', label: 'PIN code', type: 'password', autofocus: true }], 'Unlock', 'This card is locked.');
+  const r = await ask(`Unlock ${h.name}`, [{ name: 'pin', label: 'PIN code', type: 'password', autofocus: true }], 'Unlock', 'This card is locked. Type its own PIN, or the main PIN.');
   if (!r) return false;
   try { await api(`/api/hosts/${h.id}/unlock`, { method: 'POST', body: { pin: r.pin } }); h.locked = false; refresh(); return true; }
   catch (e) { alert(e.message); return false; }
 }
 async function lockCard(h) {
-  if (!pinSet) { alert('Set a PIN code first: tap 🔒 PIN and lock at the bottom of the page.'); return; }
-  const r = await ask(`Lock ${h.name}`, [{ name: 'screen', label: 'Also ask the device to lock its own screen', type: 'checkbox', value: h.os !== 'windows' }], 'Lock',
-    'Pi Hub will refuse Terminal, Files and Desktop for this card until you enter the PIN code, and it closes any open Files session.');
+  if (!pinSet) { alert('Set the main PIN code first: tap 🔒 PIN and lock at the bottom of the page.'); return; }
+  const r = await ask(`Lock ${h.name}`, [
+    { name: 'pin', label: h.hasPin ? 'New PIN for this card (blank keeps its current PIN)' : 'PIN for this card only, 4 to 12 digits (blank = use the main PIN)', type: 'password', autofocus: true },
+    { name: 'screen', label: 'Also ask the device to lock its own screen', type: 'checkbox', value: h.os !== 'windows' },
+  ], 'Lock', 'Pi Hub will refuse Terminal, Files and Desktop for this card until the PIN is entered. The main PIN always unlocks it too.');
   if (!r) return;
+  if (r.pin && !/^\d{4,12}$/.test(r.pin)) { alert('The card PIN must be 4 to 12 digits. Nothing was locked.'); return; }
   try {
-    const out = await api(`/api/hosts/${h.id}/lock`, { method: 'POST', body: { screen: r.screen } });
+    const out = await api(`/api/hosts/${h.id}/lock`, { method: 'POST', body: { pin: r.pin, screen: r.screen } });
     h.locked = true; refresh();
     if (r.screen) alert(out.screen?.tried ? 'Locked in Pi Hub. The device was asked to lock its screen. A Pi running Raspberry Pi OS only locks if it has a lock screen installed.' : 'Locked in Pi Hub. ' + (out.screen?.note || ''));
+  } catch (e) { alert(e.message); }
+}
+
+// One button: lock all the cards you picked
+let lockdownIds = [];
+async function lockdown() {
+  if (!pinSet) { alert('Set the main PIN code first: tap 🔒 PIN and lock at the bottom of the page.'); return; }
+  const r = await ask('🚨 Lockdown', [
+    ...hosts.map((h) => ({ name: 'c_' + h.id, label: h.name + (h.locked ? ' (already locked)' : ''), type: 'checkbox', value: lockdownIds.includes(h.id) })),
+    { name: 'screen', label: 'Also ask each device to lock its own screen', type: 'checkbox', value: true },
+  ], 'Lock them now', 'Tick the cards to lock. Your choice is remembered, so next time it is one tap. Each card unlocks with its own PIN, or the main PIN.');
+  if (!r) return;
+  const ids = hosts.filter((h) => r['c_' + h.id]).map((h) => h.id);
+  if (!ids.length) { alert('No cards ticked, so nothing was locked.'); return; }
+  try {
+    const out = await api('/api/lockdown', { method: 'POST', body: { ids, screen: r.screen } });
+    lockdownIds = ids;
+    const lines = out.results.map((x) => '• ' + x.name + (r.screen ? (x.screen?.tried ? ': locked, screen lock sent' : ': locked in Pi Hub. ' + (x.screen?.note || '')) : ': locked'));
+    await refresh();
+    alert('Lockdown done.\n\n' + lines.join('\n'));
   } catch (e) { alert(e.message); }
 }
 

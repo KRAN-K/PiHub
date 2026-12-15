@@ -151,7 +151,7 @@ const auth = (req, res, next) => {
   res.status(401).json({ error: 'Unauthorized' });
 };
 
-const publicHost = (h) => ({ ...h, secret: undefined, hasSecret: !!h.secret });
+const publicHost = (h) => ({ ...h, secret: undefined, hasSecret: !!h.secret, pin: undefined, hasPin: !!h.pin });
 const slug = () => crypto.randomBytes(5).toString('hex');
 
 app.get('/api/hosts', auth, (_req, res) => res.json(cfg.hosts.map(publicHost)));
@@ -460,11 +460,15 @@ app.get('/api/whoami', auth, (req, res) => res.json({ ip: String(req.ip || '').r
 // ---------- PIN code: auto lock + locking cards ----------
 const pinHash = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
 const pinTries = { n: 0, until: 0 };
-function pinOk(pin) {
-  if (!cfg.pin) return false;
+function pinMatch(pin, rec) {
+  if (!rec) return false;
+  const a = Buffer.from(pinHash(pin, rec.salt), 'hex'), b = Buffer.from(rec.hash, 'hex');
+  return crypto.timingSafeEqual(a, b);
+}
+// The main PIN always works; a card's own PIN works for that card.
+function pinOk(pin, host) {
   if (Date.now() < pinTries.until) return false;
-  const a = Buffer.from(pinHash(pin, cfg.pin.salt), 'hex'), b = Buffer.from(cfg.pin.hash, 'hex');
-  const ok = crypto.timingSafeEqual(a, b);
+  const ok = pinMatch(pin, cfg.pin) || (host && pinMatch(pin, host.pin));
   if (ok) pinTries.n = 0; else if (++pinTries.n >= 5) { pinTries.n = 0; pinTries.until = Date.now() + 60_000; }
   return ok;
 }
@@ -474,7 +478,7 @@ const LOCKED_MSG = 'This card is locked. Enter your PIN code to unlock it.';
 app.post('/api/pin/set', auth, (req, res) => {
   const b = req.body || {}, pin = String(b.pin || '');
   if (!/^\d{4,12}$/.test(pin)) return res.status(400).json({ error: 'The PIN code must be 4 to 12 digits.' });
-  if (cfg.pin && !pinOk(String(b.current || ''))) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'The current PIN code is wrong.' });
+  if (cfg.pin && !pinOk(String(b.current || ''), null)) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'The current PIN code is wrong.' });
   const salt = crypto.randomBytes(16).toString('hex');
   cfg.pin = { salt, hash: pinHash(pin, salt) };
   saveConfig(cfg);
@@ -482,15 +486,15 @@ app.post('/api/pin/set', auth, (req, res) => {
 });
 app.post('/api/pin/remove', auth, (req, res) => {
   if (!cfg.pin) return res.json({ ok: true });
-  if (!pinOk(String((req.body || {}).current || ''))) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'The PIN code is wrong.' });
+  if (!pinOk(String((req.body || {}).current || ''), null)) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'The PIN code is wrong.' });
   delete cfg.pin;
-  for (const h of cfg.hosts) delete h.locked; // no PIN means nothing could be unlocked again
+  for (const h of cfg.hosts) if (!h.pin) delete h.locked; // without the main PIN, cards that have no PIN of their own could not be unlocked again
   saveConfig(cfg);
   res.json({ ok: true });
 });
 app.post('/api/pin/check', auth, (req, res) => {
   if (!cfg.pin) return res.json({ ok: true });
-  const ok = pinOk(String((req.body || {}).pin || ''));
+  const ok = pinOk(String((req.body || {}).pin || ''), null);
   res.json({ ok, wait: pinWait() });
 });
 
@@ -500,30 +504,49 @@ const SCREEN_LOCK = {
   pi: 'loginctl lock-session 2>&1; echo pihub-lock-sent',
   android: 'su -c "input keyevent KEYCODE_SLEEP" 2>&1; echo pihub-lock-sent',
 };
-app.post('/api/hosts/:id/lock', auth, async (req, res) => {
-  const host = cfg.hosts.find((h) => h.id === req.params.id);
-  if (!host) return res.status(404).json({ error: 'Unknown host' });
-  if (!cfg.pin) return res.status(400).json({ error: 'Set a PIN code first (🔒 PIN and lock at the bottom of the page).' });
-  host.locked = true; saveConfig(cfg);
+async function lockHost(host, screenWanted) {
+  host.locked = true;
   for (const [sid, v] of sftpSessions) if (v.hostId === host.id) closeSftp(sid);
   let screen = { tried: false };
-  if (req.body?.screen !== false) {
+  if (screenWanted) {
     const cmd = SCREEN_LOCK[host.os === 'android' ? 'android' : host.os === 'windows' ? 'windows' : 'pi'];
     if (!cmd) screen = { tried: false, note: 'Windows PCs cannot be locked from here.' };
     else if (!host.secret) screen = { tried: false, note: 'No password or key is saved for this card, so the device screen was not touched.' };
     else { try { await runOnHost(host, cmd, 8000); screen = { tried: true }; } catch (e) { screen = { tried: false, note: 'Could not reach the device to lock its screen: ' + String(e.message || e).slice(0, 80) }; } }
   }
+  return screen;
+}
+app.post('/api/hosts/:id/lock', auth, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (!cfg.pin) return res.status(400).json({ error: 'Set the main PIN code first (🔒 PIN and lock at the bottom of the page).' });
+  const own = String((req.body || {}).pin || '');
+  if (own) {
+    if (!/^\d{4,12}$/.test(own)) return res.status(400).json({ error: 'The card PIN must be 4 to 12 digits.' });
+    const salt = crypto.randomBytes(16).toString('hex'); host.pin = { salt, hash: pinHash(own, salt) };
+  }
+  const screen = await lockHost(host, req.body?.screen !== false);
+  saveConfig(cfg);
   res.json({ ok: true, screen });
+});
+// Lock every selected card in one go (the selection is remembered)
+app.post('/api/lockdown', auth, async (req, res) => {
+  if (!cfg.pin) return res.status(400).json({ error: 'Set the main PIN code first (🔒 PIN and lock at the bottom of the page).' });
+  const ids = (Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(String).filter((id) => cfg.hosts.some((h) => h.id === id));
+  cfg.lockdown = ids;
+  const results = await Promise.all(ids.map(async (id) => { const h = cfg.hosts.find((x) => x.id === id); const screen = await lockHost(h, !!req.body.screen); return { id, name: h.name, screen }; }));
+  saveConfig(cfg);
+  res.json({ ok: true, results });
 });
 app.post('/api/hosts/:id/unlock', auth, (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
-  if (!pinOk(String((req.body || {}).pin || ''))) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'Wrong PIN code.' });
+  if (!pinOk(String((req.body || {}).pin || ''), host)) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'Wrong PIN code.' });
   delete host.locked; saveConfig(cfg);
   res.json({ ok: true });
 });
 // ---------- settings + host status ----------
-const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub' });
+const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, lockdown: cfg.lockdown || [], tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub' });
 app.get('/api/settings', auth, (_req, res) => res.json(settingsOut()));
 app.post('/api/settings', auth, (req, res) => {
   const b = req.body || {};
