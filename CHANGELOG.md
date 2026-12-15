@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.34
+- **Notes on every card.** Tap "📝 Add a note" on a card, type, and it saves itself. The first line shows on the card (gold when a note exists). Notes are stored on the Pi, so every device sees them. New `POST /api/hosts/:id/note`.
+
 ## v2.33
 - **"📍 You are here"** tag and green outline on the card for the device you're using, and **"⭐ Last used"** tag and gold outline on the card whose Terminal, Files or Desktop you opened last (remembered per device). New `GET /api/whoami`. Also fixed the top bar drifting left when no update result is showing.
 

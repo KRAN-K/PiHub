@@ -483,6 +483,7 @@ async function refresh() {
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
       el('small', { className: 'tsline', id: 'ts-' + h.id }),
       el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: '' }),
+      noteBox(h),
       el('div', { className: 'btns' },
         el('button', { textContent: '💻 Terminal', onclick: () => openTerminal(h) }),
         el('button', { textContent: '📁 Files', onclick: () => openFiles(h) }),
@@ -728,6 +729,26 @@ window.piHubBack = () => {
 window.addEventListener('popstate', () => { if (![...sessions].every((s) => !s.view.classList.contains('active'))) activate(null); });
 
 // ---- terminal ----
+// ---- per-card notes (saved on the Pi, so every device sees them) ----
+function noteBox(h) {
+  const preview = () => { const t = (h.note || '').trim().split('\n')[0]; return t ? '📝 ' + t : '📝 Add a note'; };
+  const sum = el('summary', { textContent: preview() });
+  const ta = el('textarea', { className: 'notearea', rows: 4, placeholder: 'Notes for this device (saved on the Pi)…', maxLength: 4000 });
+  ta.value = h.note || '';
+  const msg = el('small', { className: 'dim' });
+  let timer;
+  const save = async () => {
+    clearTimeout(timer);
+    try { await api(`/api/hosts/${h.id}/note`, { method: 'POST', body: { note: ta.value } }); h.note = ta.value; sum.textContent = preview(); msg.textContent = 'Saved ✓'; setTimeout(() => { msg.textContent = ''; }, 1500); }
+    catch (e) { msg.textContent = 'Not saved: ' + e.message; }
+  };
+  ta.addEventListener('input', () => { msg.textContent = ''; clearTimeout(timer); timer = setTimeout(save, 1200); });
+  ta.addEventListener('blur', () => { if (ta.value !== (h.note || '')) save(); });
+  const d = el('details', { className: 'notebox' }, sum, ta, msg);
+  if (h.note) d.classList.add('has');
+  return d;
+}
+
 // "You are here" (the device this page is open on) and the last card used
 let myIp = null;
 const lastId = () => { try { return localStorage.getItem('pihub.last'); } catch { return null; } };

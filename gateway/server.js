@@ -631,6 +631,15 @@ app.post('/api/hosts/:id/view', auth, (req, res) => {
   res.json({ hidden: !!host.hidden, collapsed: !!host.collapsed });
 });
 
+app.post('/api/hosts/:id/note', auth, (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  const note = String((req.body || {}).note ?? '').replace(/\u0000/g, '').slice(0, 4000);
+  if (note.trim()) host.note = note; else delete host.note;
+  saveConfig(cfg);
+  res.json({ ok: true, length: note.length });
+});
+
 // ---------- Pi details (model, OS, drives) + user-editable meta ----------
 const DETAILS_CMD = [
   'export LC_ALL=C',
