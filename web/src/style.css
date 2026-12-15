@@ -204,3 +204,10 @@ header .hright{display:flex;gap:6px;align-items:center}
 header #checkUpdates{margin:0}
 @media (max-width:560px){header #checkUpdates .utxt{display:none}header #checkUpdates.updnew .utxt{display:inline}}
 .updateinfo.topupd{position:fixed;top:max(58px,calc(env(safe-area-inset-top) + 52px));left:50%;transform:translateX(-50%);width:min(92vw,440px);z-index:50;margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.55);background:var(--panel)}
+header .updateinfo.topupd{position:static;transform:none;width:auto;flex:1 1 0;min-width:0;margin:0;padding:0;border:0;box-shadow:none;background:none;flex-direction:row;align-items:center;justify-content:center;gap:8px;overflow:hidden;white-space:nowrap}
+header .updateinfo.topupd:empty{display:none}
+header .updateinfo .uline{font-size:12px;overflow:hidden;text-overflow:ellipsis;min-width:0}
+header .updateinfo .uline.dim{display:none}
+header .updateinfo button{padding:6px 10px;font-size:13px;flex:none}
+header .updateinfo code.cmd{display:none}
+header nav{flex:none;max-width:45%}

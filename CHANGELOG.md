@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.31
+- Update result now shows right inside the top bar (centre), on one line, instead of a popup. Wording shortened to fit phones.
+
 ## v2.30
 - Update button is back on the right. Its result now floats in the top middle as a popup instead of pushing the page down. Tap elsewhere to close it; "up to date" closes itself after a few seconds.
 

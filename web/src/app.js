@@ -982,13 +982,13 @@ async function checkUpdates() {
     const nativeVer = window.PiHubNative?.version ? window.PiHubNative.version() : null;
     if (nativeVer) {
       appUpdate = newer(parseVer(latest), parseVer(nativeVer));
-      line(appUpdate ? `App: v${nativeVer} → ${latest} is available` : `App: v${nativeVer} is up to date ✓`, appUpdate ? 'new' : 'ok');
+      line(appUpdate ? `App: v${nativeVer} → ${latest} available` : `App: v${nativeVer} up to date ✓`, appUpdate ? 'new' : 'ok');
     }
     let gw = null, piBtnShown = false;
     try { gw = (await (await fetch('/api/version')).json()).gateway; } catch {}
     if (gw) {
       if (newer(parseVer(latest), parseVer(gw))) {
-        line(`Pi (web + gateway, also used by the extension): v${gw} → ${latest} is available`, 'new');
+        line(`Pi: v${gw} → ${latest} available`, 'new');
         const manual = 'cd ~/pi-hub && git pull && (cd web && npm run build) && sudo systemctl restart pihub';
         const status = el('div', { className: 'uline dim' });
         const both = appUpdate && !!apk;
@@ -1018,7 +1018,7 @@ async function checkUpdates() {
         } });
         info.append(upBtn, status);
         piBtnShown = true;
-      } else line(`Pi (web + gateway): v${gw} is up to date ✓`, 'ok');
+      } else line(`Pi: v${gw} up to date ✓`, 'ok');
     }
     const gwNew = gw && newer(parseVer(latest), parseVer(gw));
     setUpdState(appUpdate || gwNew ? 'new' : 'ok', `Latest release ${latest}`);
