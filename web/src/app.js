@@ -71,6 +71,9 @@ function ask(title, fields, okLabel = 'Save', message = '', cancelLabel = 'Cance
         ? el('select', {}, f.options.map(([v, l]) => el('option', { value: v, textContent: l })))
         : f.multiline ? el('textarea', { rows: 6 }) : el('input', { type: f.type || 'text' });
       if (f.type === 'checkbox') input.checked = !!f.value; else input.value = f.value ?? '';
+      // stop the browser from filling in an old saved password or username
+      if (f.type === 'password') input.setAttribute('autocomplete', 'new-password'); else if (f.type !== 'checkbox' && !f.options) input.setAttribute('autocomplete', 'off');
+      input.setAttribute('data-lpignore', 'true'); input.setAttribute('data-1p-ignore', 'true');
       if (f.placeholder) input.placeholder = f.placeholder;
       if (f.autofocus) setTimeout(() => input.focus(), 50);
       inputs[f.name] = input;

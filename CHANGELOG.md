@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.40
+- Password and username boxes no longer get auto-filled by the browser with an old saved password (Edit and the Connect prompt), which made new passwords look like they weren't saving.
+
 ## v2.38
 - Cards with no saved password (and Android Pis) now guess the Pi model from the card name or the Tailscale device name (e.g. "HP Pi5", "raspberry-pi-5"). Edit → Device type always wins.
 
