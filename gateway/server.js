@@ -158,6 +158,7 @@ app.post('/api/hosts', auth, (req, res) => {
     authType: ['password', 'key', 'prompt'].includes(b.authType) ? b.authType : 'prompt',
   });
   if (['pi', 'android', 'windows'].includes(b.os)) rec.os = b.os;
+  if ('deviceType' in b) { const t = String(b.deviceType || '').trim().slice(0, 30); if (t) rec.deviceType = t; else delete rec.deviceType; }
   if (rec.authType === 'prompt') delete rec.secret;
   else if (b.secret) rec.secret = encrypt(String(b.secret)); // blank keeps the old secret
   else if (!rec.secret) return res.status(400).json({ error: 'Enter the password or private key to save, or choose "Ask every time".' });
@@ -749,6 +750,12 @@ app.post('/api/hosts/:id/sshtest', auth, async (req, res) => {
 });
 
 const metaOf = (h) => ({ location: h.location || '', notes: h.notes || '', driveNames: h.driveNames || {}, driveNotes: h.driveNotes || {} });
+const shortModel = (m) => {
+  m = String(m || '').replace(/\0/g, '').trim(); if (!m) return null;
+  const r = /Raspberry Pi\s+(Zero(?:\s*2)?(?:\s*W)?|\d+[A-Za-z]*)/i.exec(m);
+  return r ? 'Pi ' + r[1].replace(/\s+/g, ' ').trim() : m.slice(0, 30);
+};
+const shortOs = (n) => /raspberry|raspbian/i.test(n || '') ? 'Pi OS' : (String(n || '').trim().slice(0, 20) || null);
 const detailsCache = new Map(); // hostId -> {t, data}
 
 app.get('/api/hosts/:id/details', auth, async (req, res) => {
@@ -762,6 +769,8 @@ app.get('/api/hosts/:id/details', auth, async (req, res) => {
   try {
     const data = parseDetails(await runOnHost(host, DETAILS_CMD));
     detailsCache.set(host.id, { t: Date.now(), data });
+    const at = shortModel(data.model), ao = shortOs(data.osName);
+    if ((at || null) !== (host.autoType || null) || (ao || null) !== (host.autoOs || null)) { if (at) host.autoType = at; else delete host.autoType; if (ao) host.autoOs = ao; else delete host.autoOs; saveConfig(cfg); }
     res.json({ auto: data, meta });
   } catch (e) { res.json({ auto: null, meta, reason: 'Could not reach the device: ' + e.message }); }
 });

@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.35
+- **Device type on every card** (🏷 Pi 5 · Pi OS, Pi 4 · Android, Windows…). Pis with a saved password are detected automatically (model and OS) and remembered. For anything else, choose it in Edit → Device type (Pi 5, Pi 4, Pi 3, PC, Phone, TV box…). Android and Windows cards always show their OS.
+
 ## v2.34
 - **Notes on every card.** Tap "📝 Add a note" on a card, type, and it saves itself. The first line shows on the card (gold when a note exists). Notes are stored on the Pi, so every device sees them. New `POST /api/hosts/:id/note`.
 

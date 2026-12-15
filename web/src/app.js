@@ -281,6 +281,20 @@ const driveUse = (d) => { // used / total across mounted partitions
 };
 const driveTitle = (h, d) => h.driveNames?.[d.key] || (d.isBoot ? 'Boot drive' : (d.parts.find((p) => p.label)?.label || d.model || d.device));
 const detailCache = {};
+const DEVICE_TYPES = ['Pi 5', 'Pi 4', 'Pi 3', 'Pi Zero 2 W', 'PC', 'Laptop', 'Phone', 'Tablet', 'TV box'];
+function devBadgeText(h, autoType, autoOs) {
+  const type = h.deviceType || autoType || h.autoType || '';
+  const os = h.os === 'android' ? 'Android' : h.os === 'windows' ? 'Windows' : (autoOs || h.autoOs || (h.os === 'pi' ? 'Linux / Pi OS' : ''));
+  return [type, os].filter(Boolean).join(' · ');
+}
+function paintBadge(h, auto) {
+  const b = document.getElementById('ty-' + h.id); if (!b) return;
+  const m = (auto?.model || '').replace(/\0/g, ''), r = /Raspberry Pi\s+(Zero(?:\s*2)?(?:\s*W)?|\d+[A-Za-z]*)/i.exec(m);
+  const at = r ? 'Pi ' + r[1].replace(/\s+/g, ' ').trim() : '';
+  const ao = /raspberry|raspbian/i.test(auto?.osName || '') ? 'Pi OS' : (auto?.osName || '');
+  const t = devBadgeText(h, at, ao);
+  b.textContent = t ? '🏷 ' + t : '';
+}
 async function loadDetailLines(hs) {
   await Promise.all(hs.map(async (h) => {
     const box = document.getElementById('drv-' + h.id);
@@ -288,6 +302,7 @@ async function loadDetailLines(hs) {
     try {
       const r = await api(`/api/hosts/${h.id}/details`);
       detailCache[h.id] = r;
+      paintBadge(h, r.auto);
       const ext = (r.auto?.drives || []).filter((d) => !d.isBoot);
       box.replaceChildren(...ext.map((d) => { const u = driveUse(d); return el('span', { className: 'chip-btn', role: 'button', tabIndex: 0, onclick: () => showDrive(h, d), textContent: `💾 ${driveTitle({ ...h, driveNames: r.meta.driveNames }, d)} · ${fmtBytes(d.size)}${u ? ` · ${u.pct}% full` : ''}` }); }));
     } catch { box.replaceChildren(); }
@@ -481,6 +496,7 @@ async function refresh() {
           el('span', { className: 'hide', title: 'Hide this card (bring it back from "Hidden devices" below)', textContent: '✕', onclick: async () => { try { await api(`/api/hosts/${h.id}/view`, { method: 'POST', body: { hidden: true } }); refresh(); } catch (e) { alert(e.message); } } }))),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
+      el('small', { className: 'devtype', id: 'ty-' + h.id, textContent: devBadgeText(h) ? '🏷 ' + devBadgeText(h) : '' }),
       el('small', { className: 'tsline', id: 'ts-' + h.id }),
       el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: '' }),
       noteBox(h),
@@ -597,6 +613,7 @@ async function editHost(h = {}) {
     { name: 'username', label: 'Username', value: h.username },
     { name: 'sshPort', label: 'SSH port', value: h.sshPort ?? 22, type: 'number' },
     { name: 'vncPort', label: 'VNC port', value: h.vncPort ?? 5900, type: 'number' },
+    { name: 'deviceType', label: 'Device type (blank = detect automatically). Use this for an Android Pi: Pi 4 or Pi 5', value: h.deviceType || '', options: [['', 'Automatic'], ...DEVICE_TYPES.map((t) => [t, t])] },
     { name: 'authType', label: 'Credentials', value: h.authType || 'prompt', options: [['prompt', 'Ask every time'], ['password', 'Save password (encrypted)'], ['key', 'Save private key (encrypted)']] },
     { name: 'secretPw', label: 'Password to save (only if "Save password"; blank keeps the saved one)', type: 'password' },
     { name: 'secretKey', label: 'Private key to save (only if "Save private key")', multiline: true },

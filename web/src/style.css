@@ -229,3 +229,5 @@ header .hright{margin-left:auto}
 .notebox summary{cursor:pointer;font-size:13px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .notebox.has summary{color:#e8c76a}
 .notearea{width:100%;box-sizing:border-box;margin-top:6px;background:#12151b;color:var(--fg,#e8e8ea);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:14px;resize:vertical}
+.devtype{display:block;color:var(--dim);font-weight:600;margin:2px 0 4px}
+.devtype:empty{display:none}
