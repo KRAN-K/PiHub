@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.28
+- **Automatic update check.** On open, and every 30 minutes after, Pi Hub quietly checks and the top-bar button shows "✓ Up to date" or a red "⬆ Update available". Web and Pi only.
+
 ## v2.27
 - **Updates button moved to the top bar**, next to the version. Tap it to check; the result and the Update now button show right under the bar. Web and Pi only.
 

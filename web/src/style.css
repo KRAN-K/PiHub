@@ -192,3 +192,5 @@ nav{min-width:0}
 .updateinfo.topupd{margin:0;padding:10px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
 .updateinfo.topupd:empty{display:none;padding:0}
 #checkUpdates{white-space:nowrap}
+#checkUpdates.updok{color:#2fbf71}
+#checkUpdates.updnew{background:#e0546a;border-color:#e0546a;color:#fff;font-weight:700}

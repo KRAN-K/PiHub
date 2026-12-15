@@ -958,6 +958,13 @@ window.piHubDl = (msg, bad) => {
 const parseVer = (s) => String(s).replace(/^v/i, '').split(/[.-]/).map((n) => parseInt(n, 10) || 0);
 const newer = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] || 0) - (b[i] || 0); if (d) return d > 0; } return false; };
 
+let updLabel = '🔄 Updates';
+function setUpdState(kind, tip) {
+  const b = $('#checkUpdates');
+  updLabel = kind === 'new' ? '⬆ Update available' : kind === 'ok' ? '✓ Up to date' : '🔄 Updates';
+  b.textContent = updLabel; b.title = tip || 'Check for updates and install them';
+  b.classList.toggle('updnew', kind === 'new'); b.classList.toggle('updok', kind === 'ok');
+}
 async function checkUpdates() {
   const btn = $('#checkUpdates'), info = $('#updateInfo');
   btn.disabled = true; btn.textContent = 'Checking…';
@@ -1012,20 +1019,23 @@ async function checkUpdates() {
         piBtnShown = true;
       } else line(`Pi (web + gateway): v${gw} is up to date ✓`, 'ok');
     }
+    const gwNew = gw && newer(parseVer(latest), parseVer(gw));
+    setUpdState(appUpdate || gwNew ? 'new' : 'ok', `Latest release ${latest}`);
     if (appUpdate && apk && !piBtnShown) {
       info.append(el('button', { className: 'primary', textContent: '⬇ Update app now', onclick: () => window.PiHubNative.installUpdate(apk.browser_download_url) }));
     }
   } catch (e) {
     line(`Could not check for updates: ${e.message}. This needs internet access, not just Tailscale.`, 'bad');
-  } finally { btn.disabled = false; btn.textContent = '🔄 Updates'; }
+  } finally { btn.disabled = false; btn.textContent = updLabel; }
 }
 $('#checkUpdates').addEventListener('click', checkUpdates);
 
 
-// ---- automatic update check when the app is opened ----
+// ---- automatic update check when the app is opened (and quietly every 30 minutes) ----
+setInterval(() => { if (!document.hidden && !$('#app').classList.contains('hidden')) autoUpdateCheck(true); }, 30 * 60 * 1000);
 let autoChecked = false;
-async function autoUpdateCheck() {
-  if (autoChecked) return; autoChecked = true;
+async function autoUpdateCheck(quiet) {
+  if (!quiet) { if (autoChecked) return; autoChecked = true; }
   try {
     const r = await fetch('https://api.github.com/repos/KRAN-K/PiHub/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
     if (!r.ok) return;
@@ -1035,7 +1045,8 @@ async function autoUpdateCheck() {
     const parts = [];
     if (nativeVer && newer(parseVer(latest), parseVer(nativeVer))) parts.push(`Android app: v${nativeVer} → ${latest}`);
     if (gw && newer(parseVer(latest), parseVer(gw))) parts.push(`Pi Hub on the Pi (also used by the browser extension): v${gw} → ${latest}`);
-    if (!parts.length) return;
+    setUpdState(parts.length ? 'new' : 'ok', `Latest release ${latest}`);
+    if (!parts.length || quiet) return;
     const go = await ask('Update available', [], 'Update now',
       `${parts.join('\n')}\n\nInstall it now, or leave it until the next time you open Pi Hub?`, 'Next time I open it');
     if (!go) return;
