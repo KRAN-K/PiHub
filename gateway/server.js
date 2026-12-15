@@ -599,6 +599,32 @@ app.get('/api/tailnet', auth, async (_req, res) => {
   catch (e) { res.json({ devices: [], error: 'Could not read your Tailscale network from the Pi: ' + (e.message || 'is Tailscale installed and running?') }); }
 });
 
+// ---------- who is online, and how each card is shown (hidden / collapsed) ----------
+const tcpUp = (host, port, ms = 2500) => new Promise((resolve) => {
+  const sock = net.connect({ host, port });
+  const done = (v) => { sock.destroy(); resolve(v); };
+  sock.setTimeout(ms, () => done(false)); sock.on('connect', () => done(true)); sock.on('error', () => done(false));
+});
+app.get('/api/hosts/status', auth, async (_req, res) => {
+  let tail = [];
+  try { tail = tailnetDevices(JSON.parse(await tsCmd(['status', '--json'])), cfg.hosts); } catch {}
+  const out = {};
+  await Promise.all(cfg.hosts.map(async (h) => {
+    const key = String(h.host).toLowerCase();
+    const d = tail.find((x) => [x.ip, x.dns, x.name].some((v) => v && String(v).toLowerCase() === key));
+    out[h.id] = d ? { online: !!d.online, via: 'tailscale' } : { online: await tcpUp(h.host, h.sshPort || 22), via: 'ssh' };
+  }));
+  res.json(out);
+});
+app.post('/api/hosts/:id/view', auth, (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  const b = req.body || {};
+  for (const k of ['hidden', 'collapsed']) if (k in b) { if (b[k] === true) host[k] = true; else delete host[k]; }
+  saveConfig(cfg);
+  res.json({ hidden: !!host.hidden, collapsed: !!host.collapsed });
+});
+
 // ---------- Pi details (model, OS, drives) + user-editable meta ----------
 const DETAILS_CMD = [
   'export LC_ALL=C',

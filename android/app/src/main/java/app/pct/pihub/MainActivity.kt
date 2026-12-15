@@ -1,11 +1,7 @@
 package app.pct.pihub
 
 import android.annotation.SuppressLint
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.IntentFilter
-import androidx.core.content.ContextCompat
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
@@ -250,52 +246,88 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "Refusing to download from an unexpected address", Toast.LENGTH_LONG).show(); return
         }
         if (!packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, "Allow Pi Hub to install apps, then tap Update again", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            reportDl("Android is blocking installs from Pi Hub. Turn on 'Allow from this source' on the screen that opens, press Back, then tap Update again.", true)
+            try { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
+            catch (e: Exception) { reportDl("This box has no 'Install unknown apps' screen. Open Settings, Apps, Special app access, Install unknown apps, Pi Hub.", true) }
             return
         }
         downloadApk(url, "PiHub-update.apk", "Pi Hub update")
     }
 
+    /** Tells the Pi Hub page what the download/install is doing (a banner at the bottom), so a failure is visible. */
+    private fun reportDl(msg: String, bad: Boolean = false) {
+        runOnUiThread {
+            try { web.evaluateJavascript("window.piHubDl && window.piHubDl(" + JSONObject.quote(msg) + "," + bad + ")", null) } catch (_: Exception) {}
+        }
+    }
+
+    /** Downloads the APK itself (no system download manager, which some Pi Android builds lack or break),
+     *  shows progress on the page, then opens Android's installer. */
     private fun downloadApk(url: String, fileName: String, title: String) {
-        Toast.makeText(this, "Downloading $title… watch the notification", Toast.LENGTH_LONG).show()
-        // The system download manager does the download: it survives this screen closing and uses the
-        // phone's own network settings (VPN, private DNS). If it cannot run, the phone's browser takes over.
-        try {
-            val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-            val dest = File(getExternalFilesDir(null), fileName)
-            if (dest.exists()) dest.delete()
-            val id = dm.enqueue(
-                DownloadManager.Request(Uri.parse(url))
-                    .setTitle(title)
-                    .setDescription("Downloading")
-                    .setMimeType("application/vnd.android.package-archive")
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationUri(Uri.fromFile(dest))
-            )
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(c: Context, i: Intent) {
-                    if (i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != id) return
-                    try { unregisterReceiver(this) } catch (_: Exception) {}
-                    var ok = false
-                    dm.query(DownloadManager.Query().setFilterById(id)).use { cur ->
-                        if (cur.moveToFirst()) ok = cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
+        reportDl("Downloading $title…")
+        thread {
+            try {
+                val dir = File(cacheDir, "updates").apply { mkdirs() }
+                val dest = File(dir, fileName.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+                if (dest.exists()) dest.delete()
+                val c = URL(url).openConnection() as HttpURLConnection
+                c.connectTimeout = 20000; c.readTimeout = 30000
+                c.instanceFollowRedirects = true
+                c.setRequestProperty("User-Agent", "PiHub-Android")
+                if (c.responseCode !in 200..299) throw Exception("the server answered ${c.responseCode}")
+                val total = c.contentLengthLong
+                var done = 0L
+                var lastStep = -1
+                c.inputStream.use { input ->
+                    dest.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            if (total > 0) {
+                                val pct = (done * 100 / total).toInt()
+                                if (pct / 10 != lastStep) { lastStep = pct / 10; reportDl("Downloading $title… $pct%") }
+                            }
+                        }
                     }
-                    if (ok && dest.exists()) installApk(dest) else openInBrowser(url, "The download did not finish")
                 }
+                c.disconnect()
+                if (dest.length() < 100_000) throw Exception("the file looks too small (${dest.length()} bytes)")
+                reportDl("Downloaded. Android will now ask you to confirm the install.")
+                runOnUiThread { installApk(dest) }
+            } catch (e: Exception) {
+                reportDl("Download failed: ${e.message}. Opening the browser instead.", true)
+                runOnUiThread { openInBrowser(url, "The download did not finish") }
             }
-            ContextCompat.registerReceiver(this, receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_EXPORTED)
-        } catch (e: Exception) {
-            openInBrowser(url, "Could not start the download")
         }
     }
 
     private fun installApk(file: File) {
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-        startActivity(Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        })
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (e: Exception) {
+            reportDl("This box has no installer screen. Trying a root install…", true)
+            rootInstall(file)
+        }
+    }
+
+    /** For rooted boxes (Magisk): installs without the system installer screen. Magisk may ask you to allow Pi Hub once. */
+    private fun rootInstall(file: File) {
+        thread {
+            try {
+                val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "pm install -r '" + file.absolutePath + "'"))
+                val out = p.inputStream.bufferedReader().readText() + p.errorStream.bufferedReader().readText()
+                p.waitFor()
+                val ok = out.contains("Success")
+                reportDl(if (ok) "Installed. Reopen Pi Hub." else "Root install failed: " + out.trim().take(120), !ok)
+            } catch (e: Exception) { reportDl("Could not install: ${e.message}", true) }
+        }
     }
 
     private fun openInBrowser(url: String, why: String) {

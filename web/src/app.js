@@ -269,8 +269,8 @@ async function loadStats(hosts) {
     catch (e) { box.replaceChildren(); }
   }));
 }
-$('#refreshStats').addEventListener('click', () => loadStats(hosts));
-setInterval(() => { if (!document.hidden && $('#home').classList.contains('active') && !$('#app').classList.contains('hidden')) loadStats(hosts); }, 30000);
+$('#refreshStats').addEventListener('click', () => { loadStats(hosts); loadStatus(); });
+setInterval(() => { if (!document.hidden && $('#home').classList.contains('active') && !$('#app').classList.contains('hidden')) { loadStats(hosts); loadStatus(); } }, 30000);
 
 // ---- Pi details: auto info, drives, your own names + notes ----
 const fmtBytes = (b) => b == null ? '?' : b >= 1e12 ? (b / 1e12).toFixed(1).replace(/\.0$/, '') + ' TB' : b >= 1e9 ? Math.round(b / 1e9) + ' GB' : Math.round(b / 1e6) + ' MB';
@@ -468,9 +468,15 @@ async function refresh() {
   const [hs, ss, st] = await Promise.all([api('/api/hosts'), api('/api/services'), api('/api/settings').catch(() => ({ displayName: '' }))]);
   hosts = hs; services = ss; displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; greet();
   const hl = $('#hostList'); hl.replaceChildren();
-  for (const h of hosts) {
-    hl.append(el('div', { className: 'tile' },
-      el('b', { className: 'htitle' }, hostIconEl(h, () => pickIcon(h)), h.name, el('span', { className: 'grip', title: 'Drag to reorder', textContent: '⠿' })),
+  shownHosts = hosts.filter((h) => !h.hidden);
+  for (const h of shownHosts) {
+    hl.append(el('div', { className: 'tile' + (h.collapsed ? ' collapsed' : '') },
+      el('b', { className: 'htitle' },
+        el('span', { className: 'chev', title: 'Collapse or expand this card', textContent: h.collapsed ? '▸' : '▾', onclick: (e) => toggleCollapse(h, e.currentTarget.closest('.tile')) }),
+        hostIconEl(h, () => pickIcon(h)), h.name,
+        el('span', { className: 'dot', id: 'dot-' + h.id, title: 'Checking…' }), el('span', { className: 'onl', id: 'onl-' + h.id }),
+        el('span', { className: 'grip', title: 'Drag to reorder', textContent: '⠿' }),
+        el('span', { className: 'hide', title: 'Hide this card (bring it back from "Hidden devices" below)', textContent: '✕', onclick: async () => { try { await api(`/api/hosts/${h.id}/view`, { method: 'POST', body: { hidden: true } }); refresh(); } catch (e) { alert(e.message); } } })),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
       el('div', { className: 'stat dim', id: 'stat-' + h.id, textContent: '' }),
@@ -493,13 +499,51 @@ async function refresh() {
       )));
   }
   enableReorder(hl);
+  renderHidden();
   loadStats(hosts);
+  loadStatus();
+}
+
+let shownHosts = [];
+async function toggleCollapse(h, tile, force) {
+  const c = force ?? !tile.classList.contains('collapsed');
+  tile.classList.toggle('collapsed', c);
+  const chev = tile.querySelector('.chev'); if (chev) chev.textContent = c ? '▸' : '▾';
+  h.collapsed = c;
+  try { await api(`/api/hosts/${h.id}/view`, { method: 'POST', body: { collapsed: c } }); } catch {}
+}
+$('#collapseAll').onclick = async () => {
+  const tiles = [...$('#hostList').children].filter((t) => t.classList.contains('tile'));
+  const collapse = tiles.some((t) => !t.classList.contains('collapsed'));
+  await Promise.all(tiles.map((t, i) => toggleCollapse(shownHosts[i], t, collapse)));
+  $('#collapseAll').textContent = collapse ? '⇕ Expand all' : '⇕ Collapse all';
+};
+function renderHidden() {
+  const box = $('#hiddenHosts'); box.replaceChildren();
+  const hid = hosts.filter((h) => h.hidden);
+  if (!hid.length) return;
+  box.append(el('details', { className: 'hiddenhosts' },
+    el('summary', { textContent: `Hidden devices (${hid.length})` }),
+    ...hid.map((h) => el('div', { className: 'hrow' }, el('span', { textContent: h.name }),
+      el('button', { textContent: 'Show again', onclick: async () => { try { await api(`/api/hosts/${h.id}/view`, { method: 'POST', body: { hidden: false } }); refresh(); } catch (e) { alert(e.message); } } })))));
+}
+// green dot = online, red = offline (Tailscale's own view of the device; a network check for devices outside Tailscale)
+async function loadStatus() {
+  let st = {};
+  try { st = await api('/api/hosts/status'); } catch { return; }
+  for (const h of hosts) {
+    const dot = document.getElementById('dot-' + h.id), lab = document.getElementById('onl-' + h.id);
+    const s = st[h.id]; if (!dot || !s) continue;
+    dot.className = 'dot ' + (s.online ? 'on' : 'off');
+    dot.title = s.online ? 'Online' : 'Offline';
+    if (lab) { lab.textContent = s.online ? 'Online' : 'Offline'; lab.className = 'onl ' + (s.online ? 'on' : 'off'); }
+  }
 }
 
 // Drag a card by its ⠿ grip to reorder the hosts (mouse or touch); the new order is saved on the Pi.
 function enableReorder(list) {
   const tiles = () => [...list.children].filter((t) => t.classList.contains('tile'));
-  tiles().forEach((t, i) => { t.dataset.hid = hosts[i]?.id || ''; });
+  tiles().forEach((t, i) => { t.dataset.hid = shownHosts[i]?.id || ''; });
   list.querySelectorAll('.grip').forEach((grip) => {
     grip.addEventListener('pointerdown', (e) => {
       const tile = grip.closest('.tile');
@@ -886,6 +930,14 @@ async function openDesktop(h) {
   });
   return sess;
 }
+
+// The Android app reports download/install progress here (see MainActivity.reportDl)
+window.piHubDl = (msg, bad) => {
+  let b = document.getElementById('dlBanner');
+  if (!b) { b = el('div', { id: 'dlBanner', className: 'dlbanner', onclick: () => b.remove() }); document.body.append(b); }
+  b.className = 'dlbanner' + (bad ? ' bad' : '');
+  b.textContent = msg;
+};
 
 // ---- check for updates ----
 const parseVer = (s) => String(s).replace(/^v/i, '').split(/[.-]/).map((n) => parseInt(n, 10) || 0);

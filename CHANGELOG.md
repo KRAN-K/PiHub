@@ -1,6 +1,12 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.24
+- **Online / offline.** Every card shows a green or red dot with "Online" or "Offline" (Tailscale's own view of the device), refreshed every 30 seconds and with ↻ Status.
+- **Hide cards.** The ✕ on a card hides it; "Hidden devices" under the list brings it back. Saved on the Pi, so every browser and the app agree.
+- **Collapse cards.** The ▾ on a card folds it to just its title row and status dot; "⇕ Collapse all" folds every card at once. Saved too.
+- **Android app updates fixed up.** The app now downloads the update itself (not through Android's download manager, which some Pi Android builds lack), shows progress and any error in a banner at the bottom of the page, and falls back to a root install on rooted boxes when there is no installer screen.
+
 ## v2.23
 - **Add Android Pi.** New "🤖 Add Android Pi" button for KonstaKANG / LineageOS Pi builds, which have their own SSH server (root, key login). Paste the key and Pi Hub adds the card and tests the login, so Terminal works with no Termux. Not yet tried on a real KonstaKANG box. SSH-test messages now make sense for key hosts.
 
