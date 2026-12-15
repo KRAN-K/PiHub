@@ -1185,7 +1185,7 @@ async function checkUpdates() {
   info.replaceChildren();
   const line = (text, cls = '') => info.append(el('div', { className: 'uline ' + cls, textContent: text }));
   try {
-    const r = await fetch('https://api.github.com/repos/KRAN-K/PiHub/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    const r = await fetch('https://api.github.com/repos/KRAN-K/PiHub/releases/latest', { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
     if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
     const rel = await r.json();
     const latest = rel.tag_name;
@@ -1198,7 +1198,7 @@ async function checkUpdates() {
       line(appUpdate ? `App: v${nativeVer} → ${latest} available` : `App: v${nativeVer} up to date ✓`, appUpdate ? 'new' : 'ok');
     }
     let gw = null, piBtnShown = false;
-    try { gw = (await (await fetch('/api/version')).json()).gateway; } catch {}
+    try { gw = (await (await fetch('/api/version', { signal: AbortSignal.timeout(6000) })).json()).gateway; } catch {}
     if (gw) {
       if (newer(parseVer(latest), parseVer(gw))) {
         line(`Pi: v${gw} → ${latest} available`, 'new');
@@ -1239,7 +1239,7 @@ async function checkUpdates() {
       info.append(el('button', { className: 'primary', textContent: `⬇ Update app ${latest}`, onclick: () => window.PiHubNative.installUpdate(apk.browser_download_url) }));
     }
   } catch (e) {
-    line(`Could not check for updates: ${e.message}. This needs internet access, not just Tailscale.`, 'bad');
+    line(e.name === 'TimeoutError' || e.name === 'AbortError' ? 'Could not reach GitHub in time. Check this device has internet, then tap Updates again.' : `Could not check for updates: ${e.message}. This needs internet access, not just Tailscale.`, 'bad');
   } finally { btn.disabled = false; paintUpd(btn, updLabel); }
 }
 $('#checkUpdates').addEventListener('click', checkUpdates);
@@ -1259,11 +1259,11 @@ let autoChecked = false;
 async function autoUpdateCheck(quiet) {
   if (!quiet) { if (autoChecked) return; autoChecked = true; }
   try {
-    const r = await fetch('https://api.github.com/repos/KRAN-K/PiHub/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    const r = await fetch('https://api.github.com/repos/KRAN-K/PiHub/releases/latest', { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
     if (!r.ok) return;
     const latest = (await r.json()).tag_name;
     const nativeVer = window.PiHubNative?.version ? window.PiHubNative.version() : null;
-    let gw = null; try { gw = (await (await fetch('/api/version')).json()).gateway; } catch {}
+    let gw = null; try { gw = (await (await fetch('/api/version', { signal: AbortSignal.timeout(6000) })).json()).gateway; } catch {}
     const parts = [];
     if (nativeVer && newer(parseVer(latest), parseVer(nativeVer))) parts.push(`Android app: v${nativeVer} → ${latest}`);
     if (gw && newer(parseVer(latest), parseVer(gw))) parts.push(`Pi Hub on the Pi (also used by the browser extension): v${gw} → ${latest}`);
