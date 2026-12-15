@@ -473,10 +473,12 @@ async function refresh() {
     hl.append(el('div', { className: 'tile' + (h.collapsed ? ' collapsed' : '') },
       el('b', { className: 'htitle' },
         el('span', { className: 'chev', title: 'Collapse or expand this card', textContent: h.collapsed ? '▸' : '▾', onclick: (e) => toggleCollapse(h, e.currentTarget.closest('.tile')) }),
-        hostIconEl(h, () => pickIcon(h)), h.name,
-        el('span', { className: 'dot', id: 'dot-' + h.id, title: 'Checking…' }), el('span', { className: 'onl', id: 'onl-' + h.id }),
-        el('span', { className: 'grip', title: 'Drag to reorder', textContent: '⠿' }),
-        el('span', { className: 'hide', title: 'Hide this card (bring it back from "Hidden devices" below)', textContent: '✕', onclick: async () => { try { await api(`/api/hosts/${h.id}/view`, { method: 'POST', body: { hidden: true } }); refresh(); } catch (e) { alert(e.message); } } })),
+        hostIconEl(h, () => pickIcon(h)),
+        el('span', { className: 'hname' + (h.name.length > 12 ? ' long' : ''), title: h.name, textContent: h.name }),
+        el('span', { className: 'dot', id: 'dot-' + h.id, title: 'Checking…' }),
+        el('span', { className: 'hctl' },
+          el('span', { className: 'grip', title: 'Drag to reorder', textContent: '⠿' }),
+          el('span', { className: 'hide', title: 'Hide this card (bring it back from "Hidden devices" below)', textContent: '✕', onclick: async () => { try { await api(`/api/hosts/${h.id}/view`, { method: 'POST', body: { hidden: true } }); refresh(); } catch (e) { alert(e.message); } } }))),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
       el('small', { className: 'tsline', id: 'ts-' + h.id }),
@@ -534,18 +536,20 @@ async function loadStatus() {
   let st = {};
   try { st = await api('/api/hosts/status'); } catch { return; }
   for (const h of hosts) {
-    const dot = document.getElementById('dot-' + h.id), lab = document.getElementById('onl-' + h.id);
+    const dot = document.getElementById('dot-' + h.id);
     const s = st[h.id]; if (!dot || !s) continue;
     dot.className = 'dot ' + (s.online ? 'on' : 'off');
     dot.title = s.online ? 'Online' : 'Offline';
-    if (lab) { lab.textContent = s.online ? 'Online' : 'Offline'; lab.className = 'onl ' + (s.online ? 'on' : 'off'); }
     const ts = document.getElementById('ts-' + h.id);
     if (ts) {
       const ago = s.lastSeen ? ago_(s.lastSeen) : '';
-      const t = s.ts === 'running' ? 'Tailscale: running ✓'
-        : s.ts === 'offline' ? `Tailscale: not running, or the device is off${ago ? ' (last seen ' + ago + ')' : ''}`
-        : 'Tailscale: this card is not a device on your tailnet';
-      ts.textContent = (s.gateway ? '🏠 Runs Pi Hub · ' : '') + t;
+      const t = s.ts === 'running' ? 'Tailscale running ✓'
+        : s.ts === 'offline' ? `Tailscale off, or device off${ago ? ' · seen ' + ago : ''}`
+        : 'Not on your tailnet';
+      ts.replaceChildren(
+        ...(s.gateway ? [el('span', { className: 'gwtag', textContent: '🏠 Runs Pi Hub' })] : []),
+        el('b', { className: s.online ? 'on' : 'off', textContent: s.online ? 'Online' : 'Offline' }),
+        ' · ' + t);
       ts.className = 'tsline ' + (s.ts === 'running' ? 'on' : s.ts === 'offline' ? 'off' : 'warn');
     }
   }

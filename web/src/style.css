@@ -173,3 +173,19 @@ nav{min-width:0}
 .dlbanner{position:fixed;left:12px;right:12px;bottom:14px;z-index:99;background:#14304d;color:#fff;border:1px solid #2b5c8f;border-radius:10px;padding:12px 14px;font-size:15px;line-height:1.4}
 .dlbanner.bad{background:#4a1520;border-color:#d6203b}
 .tsline{font-size:12px;color:var(--dim)}.tsline.on{color:#2fbf71}.tsline.off{color:#e0546a}.tsline.warn{color:#d9a441}
+.htitle{min-width:0}
+.htitle>.hname{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.2;font-size:16px}
+.htitle>.hctl{display:flex;align-items:center;gap:2px;flex:none}
+.htitle .grip{margin-left:0}
+.tsline{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:baseline}
+.tsline b.on{color:#2fbf71}.tsline b.off{color:#e0546a}
+.tsline .gwtag{color:var(--dim);font-weight:600;margin-right:2px}
+.htitle{gap:6px}
+.htitle .hicon{width:34px;height:34px;font-size:20px}
+.htitle .chev{width:14px;flex:none}
+.htitle .hide,.htitle .grip{padding:4px 5px}
+.tsline b{font-size:13px}
+.grid{grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
+@media (max-width:640px){.grid{grid-template-columns:1fr}}
+.htitle>.hname.long{font-size:14px}
+.htitle>.hname{overflow-wrap:break-word}
