@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.27
+- **Updates button moved to the top bar**, next to the version. Tap it to check; the result and the Update now button show right under the bar. Web and Pi only.
+
 ## v2.26
 - **Card layout fixed.** The ✕ and drag handle no longer spill outside the card, names no longer squash or wrap badly, and cards are a little wider (about 4 across on a TV). The status now sits on its own line under the address ("Online · Tailscale running ✓"). Web and Pi only.
 

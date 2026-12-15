@@ -1017,7 +1017,7 @@ async function checkUpdates() {
     }
   } catch (e) {
     line(`Could not check for updates: ${e.message}. This needs internet access, not just Tailscale.`, 'bad');
-  } finally { btn.disabled = false; btn.textContent = '🔄 Check for updates'; }
+  } finally { btn.disabled = false; btn.textContent = '🔄 Updates'; }
 }
 $('#checkUpdates').addEventListener('click', checkUpdates);
 

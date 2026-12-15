@@ -189,3 +189,6 @@ nav{min-width:0}
 @media (max-width:640px){.grid{grid-template-columns:1fr}}
 .htitle>.hname.long{font-size:14px}
 .htitle>.hname{overflow-wrap:break-word}
+.updateinfo.topupd{margin:0;padding:10px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.updateinfo.topupd:empty{display:none;padding:0}
+#checkUpdates{white-space:nowrap}
