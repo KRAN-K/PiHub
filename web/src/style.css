@@ -211,3 +211,7 @@ header .updateinfo .uline.dim{display:none}
 header .updateinfo button{padding:6px 10px;font-size:13px;flex:none}
 header .updateinfo code.cmd{display:none}
 header nav{flex:none;max-width:45%}
+header .updateinfo.topupd{justify-content:flex-start;flex:1 1 0}
+header .spacer{display:none}
+header #checkUpdates{flex:none}
+header nav{flex:none;max-width:40%}
