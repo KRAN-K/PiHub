@@ -1030,6 +1030,14 @@ async function checkUpdates() {
   } finally { btn.disabled = false; paintUpd(btn, updLabel); }
 }
 $('#checkUpdates').addEventListener('click', checkUpdates);
+// the result floats under the top bar (no layout shift); tap anywhere else to dismiss it
+let updHide;
+new MutationObserver(() => {
+  clearTimeout(updHide);
+  const i = $('#updateInfo');
+  if (i.childElementCount && !i.querySelector('button.primary') && !$('#checkUpdates').disabled) updHide = setTimeout(() => i.replaceChildren(), 7000);
+}).observe($('#updateInfo'), { childList: true });
+document.addEventListener('click', (e) => { const i = $('#updateInfo'); if (i.childElementCount && !i.contains(e.target) && !e.target.closest('#checkUpdates') && !i.querySelector('button:disabled')) i.replaceChildren(); });
 
 
 // ---- automatic update check when the app is opened (and quietly every 30 minutes) ----

@@ -199,3 +199,8 @@ header #checkUpdates{margin:0 auto}
 header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
 header #checkUpdates{margin:0}
 header .hright{display:flex;gap:6px;align-items:center;justify-content:flex-end}
+header{display:flex}
+header .hright{display:flex;gap:6px;align-items:center}
+header #checkUpdates{margin:0}
+@media (max-width:560px){header #checkUpdates .utxt{display:none}header #checkUpdates.updnew .utxt{display:inline}}
+.updateinfo.topupd{position:fixed;top:max(58px,calc(env(safe-area-inset-top) + 52px));left:50%;transform:translateX(-50%);width:min(92vw,440px);z-index:50;margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.55);background:var(--panel)}
