@@ -440,6 +440,8 @@ app.post('/api/enroll', (req, res) => {
   res.json({ ok: true, added: isNew, name: rec.name });
 });
 
+app.get('/api/whoami', auth, (req, res) => res.json({ ip: String(req.ip || '').replace(/^::ffff:/, '') }));
+
 // ---------- settings + host status ----------
 const settingsOut = () => ({ ...cfg.settings, tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub' });
 app.get('/api/settings', auth, (_req, res) => res.json(settingsOut()));

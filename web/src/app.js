@@ -501,8 +501,11 @@ async function refresh() {
         el('button', { textContent: '🗑 Remove', onclick: async () => { await api(`/api/services/${s.id}`, { method: 'DELETE' }); refresh(); } }),
       )));
   }
+  shownHosts.forEach((h, i) => { if (hl.children[i]) hl.children[i].dataset.id = h.id; });
   enableReorder(hl);
   renderHidden();
+  paintMarks();
+  if (myIp === null) loadWhoami();
   loadStats(hosts);
   loadStatus();
 }
@@ -725,7 +728,30 @@ window.piHubBack = () => {
 window.addEventListener('popstate', () => { if (![...sessions].every((s) => !s.view.classList.contains('active'))) activate(null); });
 
 // ---- terminal ----
+// "You are here" (the device this page is open on) and the last card used
+let myIp = null;
+const lastId = () => { try { return localStorage.getItem('pihub.last'); } catch { return null; } };
+function markLast(h) {
+  try { localStorage.setItem('pihub.last', h.id); } catch {}
+  paintMarks();
+}
+function paintMarks() {
+  const last = lastId();
+  for (const t of document.querySelectorAll('#hostList .tile')) {
+    const id = t.dataset.id, h = hosts.find((x) => x.id === id); if (!h) continue;
+    const here = !!myIp && (h.host === myIp);
+    t.classList.toggle('here', here);
+    t.classList.toggle('lastused', id === last);
+    let tag = t.querySelector('.marks');
+    if (!tag) { tag = el('div', { className: 'marks' }); t.querySelector('.htitle').after(tag); }
+    tag.replaceChildren(...(here ? [el('span', { className: 'mk here', textContent: '📍 You are here' })] : []),
+      ...(id === last ? [el('span', { className: 'mk last', textContent: '⭐ Last used' })] : []));
+  }
+}
+async function loadWhoami() { try { myIp = (await api('/api/whoami')).ip; } catch {} paintMarks(); }
+
 async function openTerminal(h) {
+  markLast(h);
   let creds = {};
   if (h.authType === 'prompt') {
     creds = await ask(`Connect to ${h.name}`, [
@@ -825,6 +851,7 @@ const fileIcon = (n) => {
   return '📄';
 };
 async function openFiles(h, startPath) {
+  markLast(h);
   let creds = {};
   if (h.authType === 'prompt') {
     creds = await ask(`Browse files on ${h.name}`, [
@@ -913,6 +940,7 @@ async function openFiles(h, startPath) {
 
 // ---- desktop (VNC) ----
 async function openDesktop(h) {
+  markLast(h);
   let creds = {}, opened;
   try {
     for (;;) {

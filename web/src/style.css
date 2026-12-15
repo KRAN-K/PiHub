@@ -215,3 +215,13 @@ header .updateinfo.topupd{justify-content:flex-start;flex:1 1 0}
 header .spacer{display:none}
 header #checkUpdates{flex:none}
 header nav{flex:none;max-width:40%}
+.tile.here{border-color:#2fbf71;box-shadow:0 0 0 2px rgba(47,191,113,.35)}
+.tile.lastused:not(.here){border-color:#e0a93b}
+.marks{display:flex;gap:6px;flex-wrap:wrap;margin:-2px 0 6px}
+.marks:empty{display:none}
+.mk{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:#20242d}
+.mk.here{color:#2fbf71}.mk.last{color:#e0a93b}
+.tile.collapsed>.marks{display:flex!important}
+header .spacer{display:block;flex:1 1 0;min-width:0}
+header .updateinfo.topupd{flex:0 1 auto}
+header .hright{margin-left:auto}
