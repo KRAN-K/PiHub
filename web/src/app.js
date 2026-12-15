@@ -95,8 +95,9 @@ function ask(title, fields, okLabel = 'Save', message = '', cancelLabel = 'Cance
 }
 
 // ---- preferences (per device) + settings ----
-const prefs = { fontSize: 14, keepAwake: true, ...JSON.parse(localStorage.getItem('pihub.prefs') || '{}') };
+const prefs = { fontSize: 14, keepAwake: true, lockMins: 15, ...JSON.parse(localStorage.getItem('pihub.prefs') || '{}') };
 const savePrefs = () => localStorage.setItem('pihub.prefs', JSON.stringify(prefs));
+let pinSet = false;
 let displayName = '', tsKeySet = false, tsOauthSet = false, tsTag = 'tag:pihub';
 
 function greet() {
@@ -498,7 +499,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) appl
 let hosts = [], services = [];
 async function refresh() {
   const [hs, ss, st] = await Promise.all([api('/api/hosts'), api('/api/services'), api('/api/settings').catch(() => ({ displayName: '' }))]);
-  hosts = hs; services = ss; displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; greet();
+  hosts = hs; services = ss; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; greet();
   const hl = $('#hostList'); hl.replaceChildren();
   shownHosts = hosts.filter((h) => !h.hidden);
   for (const h of shownHosts) {
@@ -523,6 +524,7 @@ async function refresh() {
         el('button', { textContent: '🖥 Desktop', onclick: () => openDesktop(h) }),
         el('button', { textContent: 'ℹ️ Details', onclick: () => showDetails(h) }),
         ...(h.authType === 'key' ? [] : [el('button', { textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
+        el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
         el('button', { textContent: '✏️ Edit', onclick: () => editHost(h) }),
       )));
   }
@@ -825,16 +827,88 @@ function paintMarks() {
     const id = t.dataset.id, h = hosts.find((x) => x.id === id); if (!h) continue;
     const here = !!myIp && (h.host === myIp);
     t.classList.toggle('here', here);
+    t.classList.toggle('lockedcard', !!h.locked);
     t.classList.toggle('lastused', id === last);
     let tag = t.querySelector('.marks');
     if (!tag) { tag = el('div', { className: 'marks' }); t.querySelector('.htitle').after(tag); }
-    tag.replaceChildren(...(here ? [el('span', { className: 'mk here', textContent: '📍 You are here' })] : []),
+    tag.replaceChildren(...(h.locked ? [el('span', { className: 'mk lock', textContent: '🔒 Locked' })] : []), ...(here ? [el('span', { className: 'mk here', textContent: '📍 You are here' })] : []),
       ...(id === last ? [el('span', { className: 'mk last', textContent: '⭐ Last used' })] : []));
   }
 }
 async function loadWhoami() { try { myIp = (await api('/api/whoami')).ip; } catch {} paintMarks(); }
 
+// ---- PIN lock: auto lock when idle, lock now, lock a single card ----
+const lockScreen = el('div', { id: 'lockScreen', className: 'lockscreen hidden' });
+document.body.append(lockScreen);
+let lastActive = Date.now();
+const isLocked = () => !lockScreen.classList.contains('hidden');
+function lockNow() {
+  if (!pinSet) { alert('Set a PIN code first: tap 🔒 PIN and lock at the bottom of the page.'); return; }
+  try { localStorage.setItem('pihub.locked', '1'); } catch {}
+  try { document.activeElement?.blur?.(); } catch {}
+  const err = el('p', { className: 'err' });
+  const pin = el('input', { type: 'password', inputMode: 'numeric', autocomplete: 'new-password', placeholder: 'PIN code', maxLength: 12 });
+  pin.setAttribute('data-lpignore', 'true');
+  const go = async () => {
+    err.textContent = '';
+    try {
+      const r = await api('/api/pin/check', { method: 'POST', body: { pin: pin.value } });
+      if (r.ok) { try { localStorage.removeItem('pihub.locked'); } catch {} lockScreen.classList.add('hidden'); lockScreen.replaceChildren(); lastActive = Date.now(); }
+      else { err.textContent = r.wait ? `Too many wrong tries. Wait ${r.wait} seconds.` : 'Wrong PIN code.'; pin.value = ''; pin.focus(); }
+    } catch (e) { err.textContent = e.message; }
+  };
+  pin.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  lockScreen.replaceChildren(el('div', { className: 'lockbox' }, el('h2', { textContent: '🔒 Pi Hub is locked' }), pin, el('button', { className: 'primary', textContent: 'Unlock', onclick: go }), err));
+  lockScreen.classList.remove('hidden');
+  setTimeout(() => pin.focus(), 50);
+}
+$('#lockNow').addEventListener('click', lockNow);
+for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'pointermove']) document.addEventListener(ev, () => { if (!isLocked()) lastActive = Date.now(); }, { passive: true, capture: true });
+setInterval(() => {
+  if (!pinSet || isLocked() || $('#app').classList.contains('hidden')) return;
+  if (prefs.lockMins > 0 && Date.now() - lastActive > prefs.lockMins * 60_000) lockNow();
+}, 10_000);
+
+$('#openLock').addEventListener('click', async () => {
+  const r = await ask('PIN and lock', [
+    { name: 'lockMins', label: 'Lock Pi Hub after being idle (this device)', value: String(prefs.lockMins), options: [['1', '1 minute'], ['5', '5 minutes'], ['15', '15 minutes'], ['30', '30 minutes'], ['0', 'Never']] },
+    ...(pinSet ? [{ name: 'current', label: 'Current PIN code (only to change or remove it)', type: 'password' }] : []),
+    { name: 'pin', label: pinSet ? 'New PIN code, 4 to 12 digits (blank keeps the current one)' : 'Choose a PIN code, 4 to 12 digits', type: 'password' },
+    { name: 'pin2', label: 'Type the new PIN code again', type: 'password' },
+    ...(pinSet ? [{ name: 'remove', label: 'Remove the PIN code and unlock every card', type: 'checkbox', value: false }] : []),
+  ], 'Save', 'The PIN code locks the Pi Hub screen when you are idle, and locks single cards. It is stored scrambled on the Pi, and it is not your Pi login password.');
+  if (!r) return;
+  prefs.lockMins = Number(r.lockMins) || 0; savePrefs();
+  try {
+    if (pinSet && r.remove) { await api('/api/pin/remove', { method: 'POST', body: { current: r.current } }); pinSet = false; alert('PIN code removed. All cards are unlocked.'); }
+    else if (r.pin) {
+      if (r.pin !== r.pin2) { alert('The two PIN codes did not match. Nothing changed.'); return; }
+      await api('/api/pin/set', { method: 'POST', body: { pin: r.pin, current: r.current } }); pinSet = true; alert('PIN code saved.');
+    }
+  } catch (e) { alert('Not saved: ' + e.message); }
+  refresh();
+});
+
+async function unlockCard(h) {
+  const r = await ask(`Unlock ${h.name}`, [{ name: 'pin', label: 'PIN code', type: 'password', autofocus: true }], 'Unlock', 'This card is locked.');
+  if (!r) return false;
+  try { await api(`/api/hosts/${h.id}/unlock`, { method: 'POST', body: { pin: r.pin } }); h.locked = false; refresh(); return true; }
+  catch (e) { alert(e.message); return false; }
+}
+async function lockCard(h) {
+  if (!pinSet) { alert('Set a PIN code first: tap 🔒 PIN and lock at the bottom of the page.'); return; }
+  const r = await ask(`Lock ${h.name}`, [{ name: 'screen', label: 'Also ask the device to lock its own screen', type: 'checkbox', value: h.os !== 'windows' }], 'Lock',
+    'Pi Hub will refuse Terminal, Files and Desktop for this card until you enter the PIN code, and it closes any open Files session.');
+  if (!r) return;
+  try {
+    const out = await api(`/api/hosts/${h.id}/lock`, { method: 'POST', body: { screen: r.screen } });
+    h.locked = true; refresh();
+    if (r.screen) alert(out.screen?.tried ? 'Locked in Pi Hub. The device was asked to lock its screen. A Pi running Raspberry Pi OS only locks if it has a lock screen installed.' : 'Locked in Pi Hub. ' + (out.screen?.note || ''));
+  } catch (e) { alert(e.message); }
+}
+
 async function openTerminal(h) {
+  if (h.locked && !(await unlockCard(h))) return;
   markLast(h);
   let creds = {};
   if (h.authType === 'prompt') {
@@ -935,6 +1009,7 @@ const fileIcon = (n) => {
   return '📄';
 };
 async function openFiles(h, startPath) {
+  if (h.locked && !(await unlockCard(h))) return;
   markLast(h);
   let creds = {};
   if (h.authType === 'prompt') {
@@ -1024,6 +1099,7 @@ async function openFiles(h, startPath) {
 
 // ---- desktop (VNC) ----
 async function openDesktop(h) {
+  if (h.locked && !(await unlockCard(h))) return;
   markLast(h);
   let creds = {}, opened;
   try {

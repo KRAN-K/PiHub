@@ -105,7 +105,6 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', true);
 app.use(express.json({ limit: '64kb' }));
-
 app.use((req, res, next) => {
   // Bearer-token API (no cookies), so permissive CORS is safe and lets the extension call it.
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -116,6 +115,20 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
+// Refuse anything that would open a connection to a locked card
+app.use((req, res, next) => {
+  let id = null;
+  const m = /^\/api\/hosts\/([^/]+)\/(details|sshtest|passtest|stats|meta)$/.exec(req.path);
+  if (m) id = m[1];
+  else if ((req.path === '/api/sftp/open' || req.path === '/api/vnc/open') && req.method === 'POST') id = (req.body || {}).hostId;
+  if (!id && req.method === 'DELETE') id = (/^\/api\/hosts\/([^/]+)$/.exec(req.path) || [])[1];
+  if (!id && req.method === 'POST' && req.path === '/api/hosts') id = (req.body || {}).id;
+  const h = id && cfg.hosts.find((x) => x.id === id);
+  if (h && h.locked) return res.status(423).json({ error: LOCKED_MSG });
+  next();
+});
+
+
 
 app.get('/api/version', (_req, res) => res.json({ gateway: VERSION }));
 
@@ -443,8 +456,74 @@ app.post('/api/enroll', (req, res) => {
 
 app.get('/api/whoami', auth, (req, res) => res.json({ ip: String(req.ip || '').replace(/^::ffff:/, '') }));
 
+
+// ---------- PIN code: auto lock + locking cards ----------
+const pinHash = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
+const pinTries = { n: 0, until: 0 };
+function pinOk(pin) {
+  if (!cfg.pin) return false;
+  if (Date.now() < pinTries.until) return false;
+  const a = Buffer.from(pinHash(pin, cfg.pin.salt), 'hex'), b = Buffer.from(cfg.pin.hash, 'hex');
+  const ok = crypto.timingSafeEqual(a, b);
+  if (ok) pinTries.n = 0; else if (++pinTries.n >= 5) { pinTries.n = 0; pinTries.until = Date.now() + 60_000; }
+  return ok;
+}
+const pinWait = () => (Date.now() < pinTries.until ? Math.ceil((pinTries.until - Date.now()) / 1000) : 0);
+const LOCKED_MSG = 'This card is locked. Enter your PIN code to unlock it.';
+
+app.post('/api/pin/set', auth, (req, res) => {
+  const b = req.body || {}, pin = String(b.pin || '');
+  if (!/^\d{4,12}$/.test(pin)) return res.status(400).json({ error: 'The PIN code must be 4 to 12 digits.' });
+  if (cfg.pin && !pinOk(String(b.current || ''))) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'The current PIN code is wrong.' });
+  const salt = crypto.randomBytes(16).toString('hex');
+  cfg.pin = { salt, hash: pinHash(pin, salt) };
+  saveConfig(cfg);
+  res.json({ ok: true });
+});
+app.post('/api/pin/remove', auth, (req, res) => {
+  if (!cfg.pin) return res.json({ ok: true });
+  if (!pinOk(String((req.body || {}).current || ''))) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'The PIN code is wrong.' });
+  delete cfg.pin;
+  for (const h of cfg.hosts) delete h.locked; // no PIN means nothing could be unlocked again
+  saveConfig(cfg);
+  res.json({ ok: true });
+});
+app.post('/api/pin/check', auth, (req, res) => {
+  if (!cfg.pin) return res.json({ ok: true });
+  const ok = pinOk(String((req.body || {}).pin || ''));
+  res.json({ ok, wait: pinWait() });
+});
+
+// Lock a card: Pi Hub refuses Terminal, Files and Desktop for it until the PIN is entered.
+// Also asks the device to lock its own screen (best effort; needs a saved password or key).
+const SCREEN_LOCK = {
+  pi: 'loginctl lock-session 2>&1; echo pihub-lock-sent',
+  android: 'su -c "input keyevent KEYCODE_SLEEP" 2>&1; echo pihub-lock-sent',
+};
+app.post('/api/hosts/:id/lock', auth, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (!cfg.pin) return res.status(400).json({ error: 'Set a PIN code first (🔒 PIN and lock at the bottom of the page).' });
+  host.locked = true; saveConfig(cfg);
+  for (const [sid, v] of sftpSessions) if (v.hostId === host.id) closeSftp(sid);
+  let screen = { tried: false };
+  if (req.body?.screen !== false) {
+    const cmd = SCREEN_LOCK[host.os === 'android' ? 'android' : host.os === 'windows' ? 'windows' : 'pi'];
+    if (!cmd) screen = { tried: false, note: 'Windows PCs cannot be locked from here.' };
+    else if (!host.secret) screen = { tried: false, note: 'No password or key is saved for this card, so the device screen was not touched.' };
+    else { try { await runOnHost(host, cmd, 8000); screen = { tried: true }; } catch (e) { screen = { tried: false, note: 'Could not reach the device to lock its screen: ' + String(e.message || e).slice(0, 80) }; } }
+  }
+  res.json({ ok: true, screen });
+});
+app.post('/api/hosts/:id/unlock', auth, (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (!pinOk(String((req.body || {}).pin || ''))) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'Wrong PIN code.' });
+  delete host.locked; saveConfig(cfg);
+  res.json({ ok: true });
+});
 // ---------- settings + host status ----------
-const settingsOut = () => ({ ...cfg.settings, tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub' });
+const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub' });
 app.get('/api/settings', auth, (_req, res) => res.json(settingsOut()));
 app.post('/api/settings', auth, (req, res) => {
   const b = req.body || {};
@@ -873,6 +952,7 @@ server.on('upgrade', (req, socket, head) => {
   const ok = verifyToken(url.searchParams.get('token'));
   const host = cfg.hosts.find((h) => h.id === url.searchParams.get('hostId'));
   if (!ok || !host) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
+  if (host.locked) { socket.write('HTTP/1.1 423 Locked\r\n\r\n'); return socket.destroy(); }
   if (url.pathname === '/ws/ssh') wssSSH.handleUpgrade(req, socket, head, (ws) => bridgeSSH(ws, host));
   else if (url.pathname === '/ws/vnc') {
     const t = vncTickets.get(url.searchParams.get('ticket'));

@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.43
+- **PIN code, auto lock and card locks.** 🔒 PIN and lock (bottom of the page) sets a 4-12 digit PIN and the idle time (1, 5, 15, 30 minutes or Never; default 15, per device). Pi Hub covers the screen after that idle time or when you tap 🔒 in the top bar; it stays locked after a reload. Each card has 🔒 Lock / 🔓 Unlock: a locked card refuses Terminal, Files, Desktop, Edit and Delete (enforced on the Pi) until the PIN is entered, and Lock can also ask the device to lock its own screen (Pi OS `loginctl lock-session`, rooted Android screen off; not Windows). Five wrong PINs pause tries for a minute.
+
 ## v2.42
 - **Desktop button on Windows cards.** Works with a VNC server on the PC (e.g. TightVNC, port 5900); Pi Hub asks for the VNC password each time.
 
