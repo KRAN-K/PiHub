@@ -67,6 +67,9 @@ case "$CMD" in
     if [ -n "$line" ] && up "${line#* }"; then echo "SHARING IS ON (${line#* }:$PORT)"; else echo "SHARING IS OFF"; fi ;;
   boot)
     [ -f "$HOME/pihub-vnc" ] || { echo "Save this script as ~/pihub-vnc first (see the top of the file)."; exit 1; }
+    # stop Android from killing Termux and droidVNC-NG in the background, so a working connection
+    # does not just die on its own hours or days later (needs root)
+    su -c "dumpsys deviceidle whitelist +com.termux; dumpsys deviceidle whitelist +net.christianbeier.droidvnc_ng" >/dev/null 2>&1       && echo "Battery optimization turned off for Termux and screen sharing (survives reboots)."       || echo "Could not touch battery settings (no root?) - Termux may still get killed in the background sometimes."
     read -r -p "Save the screen-sharing password on this box so sharing can restart by itself? (y/n) " A
     if [ "$A" = "y" ]; then
       read -r -s -p "Screen-sharing password (letters and numbers): " VP; echo
