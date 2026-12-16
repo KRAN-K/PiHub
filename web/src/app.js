@@ -974,7 +974,7 @@ function pickLockImage(current, manage = false, titles = null) {
     document.body.append(dlg); draw(); dlg.showModal();
   });
 }
-const screenResult = (s) => (s?.shown ? 'the picture is on the Pi\'s screen' : s?.tried ? 'screen lock sent' : String(s?.note || '').replace(/\.$/, ''));
+const screenResult = (s) => (s?.shown ? 'the picture is covering the screen' : s?.tried ? 'screen lock sent' : String(s?.note || '').replace(/\.$/, ''));
 
 // ---- cover badge on an Android box, while you're using Desktop on it ----
 let lastBadgeImage = '';
@@ -1006,7 +1006,7 @@ async function lockCard(h) {
   if (!r) return;
   if (r.pin && !/^\d{4,12}$/.test(r.pin)) { alert('The card PIN must be 4 to 12 digits. Nothing was locked.'); return; }
   let image = '';
-  if (r.screen && h.os !== 'windows' && h.os !== 'android') { const p = await pickLockImage(lastLockImage); if (!p) return; image = p.id; if (image) lastLockImage = image; }
+  if (r.screen && h.os !== 'windows') { const p = await pickLockImage(lastLockImage); if (!p) return; image = p.id; if (image) lastLockImage = image; }
   try {
     const out = await api(`/api/hosts/${h.id}/lock`, { method: 'POST', body: { pin: r.pin, screen: r.screen, image } });
     h.locked = true; if (out.screen?.shown) h.screenLocked = true; refresh();

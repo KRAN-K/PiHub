@@ -598,11 +598,10 @@ async function lockHost(host, screenWanted, imageId) {
   let screen = { tried: false };
   if (screenWanted) {
     const kind = host.os === 'android' ? 'android' : host.os === 'windows' ? 'windows' : 'pi';
-    const cmd = SCREEN_LOCK[kind];
-    const img = kind === 'pi' && imageId ? lockImagePath(imageId) : null;
-    if (!cmd) screen = { tried: false, note: 'Windows PCs cannot be locked from here.' };
+    const img = imageId ? lockImagePath(imageId) : null;
+    if (kind === 'windows') screen = { tried: false, note: 'Windows PCs cannot be locked from here.' };
     else if (!host.secret) screen = { tried: false, note: 'No password or key is saved for this card, so the device screen was not touched.' };
-    else if (img) {
+    else if (kind === 'pi' && img) {
       try {
         await runOnHost(host, PI_UPLOAD, 20000, fs.readFileSync(img));
         const pw = host.authType === 'password' ? decrypt(host.secret) : '';
@@ -611,7 +610,18 @@ async function lockHost(host, screenWanted, imageId) {
         if (screen.shown) host.screenLocked = true;
       } catch (e) { screen = { tried: false, note: 'Could not reach the device to lock its screen: ' + String(e.message || e).slice(0, 80) }; }
     }
-    else { try { await runOnHost(host, cmd, 8000); screen = { tried: true, note: kind === 'android' && imageId ? 'Android boxes can only be put to sleep, not given a picture.' : undefined }; } catch (e) { screen = { tried: false, note: 'Could not reach the device to lock its screen: ' + String(e.message || e).slice(0, 80) }; } }
+    // Android has no desktop lock program of its own, so a chosen picture is shown full-screen
+    // and made to block taps through the same overlay used for the corner cover badge.
+    else if (kind === 'android' && img) {
+      try {
+        await runOnHost(host, ALOCK_PUSH, 15000, fs.readFileSync(img));
+        const out = await runOnHost(host, ALOCK_SHOW, 15000);
+        if (/pihub-lock-done/.test(out) && !/Unable to find service|not installed|ClassNotFoundException/i.test(out)) { screen = { tried: true, shown: true }; host.screenLocked = true; }
+        else screen = { tried: false, note: 'Could not show the cover picture on that box (the Pi Hub app there may need updating, or is not rooted).' };
+      } catch (e) { screen = { tried: false, note: 'Could not reach the device to lock its screen: ' + String(e.message || e).slice(0, 80) }; }
+    }
+    else if (kind === 'pi') { try { await runOnHost(host, SCREEN_LOCK.pi, 8000); screen = { tried: true }; } catch (e) { screen = { tried: false, note: 'Could not reach the device to lock its screen: ' + String(e.message || e).slice(0, 80) }; } }
+    else { try { await runOnHost(host, SCREEN_LOCK.android, 8000); screen = { tried: true, note: 'Pick a picture to cover the whole screen instead of just sleeping it.' }; } catch (e) { screen = { tried: false, note: 'Could not reach the device to lock its screen: ' + String(e.message || e).slice(0, 80) }; } }
     if (imageId && lockImagePath(imageId)) cfg.settings.lockImage = imageId;
   }
   return screen;
@@ -623,6 +633,10 @@ const BADGE_DIR = '/sdcard/Android/data/app.pct.pihub/files';
 const BADGE_PUSH = `cat > "$HOME/.pihub-badge.png.tmp" && su -c "mkdir -p '${BADGE_DIR}' && cp '$HOME/.pihub-badge.png.tmp' '${BADGE_DIR}/pihub-badge.png' && chmod 644 '${BADGE_DIR}/pihub-badge.png'" && rm -f "$HOME/.pihub-badge.png.tmp" && echo pihub-up`;
 const BADGE_SHOW = `su -c "cmd appops set app.pct.pihub SYSTEM_ALERT_WINDOW allow; am startservice -n app.pct.pihub/.OverlayService --es action show --es path '${BADGE_DIR}/pihub-badge.png'" 2>&1; echo pihub-badge-done`;
 const BADGE_HIDE = `su -c "am startservice -n app.pct.pihub/.OverlayService --es action hide" 2>&1; echo pihub-badge-done`;
+// Full-screen, tap-blocking version of the same overlay, used by Lock on Android boxes.
+const ALOCK_PUSH = `cat > "$HOME/.pihub-alock.png.tmp" && su -c "mkdir -p '${BADGE_DIR}' && cp '$HOME/.pihub-alock.png.tmp' '${BADGE_DIR}/pihub-lockscreen.png' && chmod 644 '${BADGE_DIR}/pihub-lockscreen.png'" && rm -f "$HOME/.pihub-alock.png.tmp" && echo pihub-up`;
+const ALOCK_SHOW = `su -c "cmd appops set app.pct.pihub SYSTEM_ALERT_WINDOW allow; am startservice -n app.pct.pihub/.OverlayService --es action show --es path '${BADGE_DIR}/pihub-lockscreen.png' --ez fullscreen true --ez block true" 2>&1; echo pihub-lock-done`;
+const ALOCK_HIDE = `su -c "am startservice -n app.pct.pihub/.OverlayService --es action hide" 2>&1; echo pihub-lock-done`;
 app.post('/api/hosts/:id/overlay', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
@@ -671,7 +685,7 @@ app.post('/api/hosts/:id/unlock', auth, async (req, res) => {
   if (!pinOk(String((req.body || {}).pin || ''), host)) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'Wrong PIN code.' });
   delete host.locked;
   let screen;
-  if (host.screenLocked) { try { await runOnHost(host, PI_HIDE, 10000); screen = 'unlocked'; delete host.screenLocked; } catch { screen = 'unreachable'; } }
+  if (host.screenLocked) { try { await runOnHost(host, host.os === 'android' ? ALOCK_HIDE : PI_HIDE, 10000); screen = 'unlocked'; delete host.screenLocked; } catch { screen = 'unreachable'; } }
   saveConfig(cfg);
   res.json({ ok: true, screen });
 });
