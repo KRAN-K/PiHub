@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
             settings.domStorageEnabled = true            // keeps the login token between launches
             settings.mediaPlaybackRequiresUserGesture = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.userAgentString = settings.userAgentString + " PiHubApp/" + BuildConfig.VERSION_NAME // lets the activity log tell the app apart from a plain browser
             clearCache(true)                             // always start from the gateway's latest page
             settings.cacheMode = WebSettings.LOAD_NO_CACHE
             webChromeClient = WebChromeClient()

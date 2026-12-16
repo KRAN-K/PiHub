@@ -1187,18 +1187,19 @@ async function openTerminal(h) {
   fit.fit();
 
   // Ctrl+C copies the selection instead of sending an interrupt, same as most Linux terminals;
-  // with nothing selected it still sends ^C as usual. Right-click copies the selection too.
+  // with nothing selected it still sends ^C as usual. Ctrl+V always pastes. Right-click copies
+  // the selection if there is one, otherwise pastes — same as a right-click in most terminals.
+  const copySelection = () => { const t = term.getSelection(); if (t) navigator.clipboard.writeText(t); };
+  const pasteClipboard = async () => { try { const t = await navigator.clipboard.readText(); if (t) send(t); } catch {} };
   term.attachCustomKeyEventHandler((e) => {
-    if (e.type === 'keydown' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && (e.key === 'c' || e.key === 'C') && term.hasSelection()) {
-      navigator.clipboard.writeText(term.getSelection());
-      return false;
-    }
+    if (e.type !== 'keydown' || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return true;
+    if ((e.key === 'c' || e.key === 'C') && term.hasSelection()) { copySelection(); return false; }
+    if (e.key === 'v' || e.key === 'V') { pasteClipboard(); return false; }
     return true;
   });
   holder.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    const t = term.getSelection();
-    if (t) navigator.clipboard.writeText(t);
+    if (term.hasSelection()) copySelection(); else pasteClipboard();
   });
 
   // On-screen keys for phones: Esc/Tab/arrows, a sticky Ctrl, Paste/Copy and text size.
@@ -1211,8 +1212,8 @@ async function openTerminal(h) {
   keys.append(
     ...(window.PiHubNative ? [el('button', { textContent: '⌨ Keyboard', title: 'Show the on-screen keyboard', onclick: () => { term.focus(); popKeyboard(); } })] : []),
     key('Esc', '\x1b'), key('Tab', '\t'), ctrlBtn, key('↑', '\x1b[A'), key('↓', '\x1b[B'), key('←', '\x1b[D'), key('→', '\x1b[C'), key('|', '|'), key('~', '~'), key('-', '-'), key('/', '/'),
-    act('Paste', async () => send(await navigator.clipboard.readText()), 'Paste from clipboard'),
-    act('Copy', async () => { const t = term.getSelection(); if (t) await navigator.clipboard.writeText(t); }, 'Copy the selected text'),
+    act('Paste', pasteClipboard, 'Paste from clipboard'),
+    act('Copy', copySelection, 'Copy the selected text'),
     act('A−', () => setFontSize(term.options.fontSize - 1), 'Smaller text'),
     act('A+', () => setFontSize(term.options.fontSize + 1), 'Bigger text'));
   term.onData((d) => {

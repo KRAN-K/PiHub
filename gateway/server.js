@@ -28,6 +28,45 @@ const TOKEN_TTL_MS = 30 * 24 * 3600 * 1000;
 
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 
+// ---------- activity log ----------
+// Who signed in, from what kind of device, and what they did, timestamped. There's one shared
+// password rather than separate accounts, so "who" here means the device/browser, not a name.
+const AUDIT_FILE = path.join(DATA_DIR, 'audit.log');
+const AUDIT_MAX_BYTES = 2 * 1024 * 1024; // trim the file once it passes this size
+const AUDIT_KEEP_LINES = 2000;
+function deviceLabel(ua) {
+  ua = String(ua || '');
+  if (/PiHubApp\//.test(ua)) return 'Pi Hub app';
+  if (/Android/i.test(ua)) return 'Android browser';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'iOS browser';
+  if (/Windows/i.test(ua)) return 'Windows browser';
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'Mac browser';
+  if (/Linux/i.test(ua)) return 'Linux browser';
+  return ua ? 'Unknown device' : 'Unknown';
+}
+function audit(req, action, detail) {
+  try {
+    const entry = {
+      ts: new Date().toISOString(),
+      ip: String(req.ip || '').replace(/^::ffff:/, ''),
+      device: deviceLabel(req.headers?.['user-agent']),
+      action,
+      detail: detail || '',
+    };
+    fs.appendFileSync(AUDIT_FILE, JSON.stringify(entry) + '\n');
+    if (fs.statSync(AUDIT_FILE).size > AUDIT_MAX_BYTES) {
+      const lines = fs.readFileSync(AUDIT_FILE, 'utf8').split('\n').filter(Boolean);
+      if (lines.length > AUDIT_KEEP_LINES) fs.writeFileSync(AUDIT_FILE, lines.slice(-AUDIT_KEEP_LINES).join('\n') + '\n');
+    }
+  } catch {}
+}
+function readAudit(limit) {
+  try {
+    const lines = fs.readFileSync(AUDIT_FILE, 'utf8').split('\n').filter(Boolean);
+    return lines.slice(-limit).reverse().map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch { return []; }
+}
+
 // ---------- config + crypto ----------
 const scryptHash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
 
