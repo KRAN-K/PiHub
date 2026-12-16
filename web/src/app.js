@@ -46,6 +46,20 @@ $('#loginForm').addEventListener('submit', async (e) => {
 if (window.PiHubNative) { $('#server').classList.remove('hidden'); $('#server').onclick = () => window.PiHubNative.changeServer(); document.body.classList.add('nativeapp'); }
 $('#logout').addEventListener('click', () => { sessions.forEach((s) => s.close()); showLogin(); });
 
+// ---- login screen: on-screen keyboard button (native app only) and forgot-password help ----
+if (window.PiHubNative?.showKeyboard) {
+  $('#pwKeyboard').classList.remove('hidden');
+  $('#pwKeyboard').onclick = () => { $('#pw').focus(); window.PiHubNative.showKeyboard(); };
+}
+$('#forgotPw').addEventListener('click', () => ask('Forgot password?', [], 'Close',
+  'Pi Hub has no email on file, so there\'s no "reset link" — the password only lives on your Pi.\n\n' +
+  'If you\'re already signed in on another device (like a saved side panel or browser), open ⚙️ Settings there and use 🔑 Change password instead — that\'s the easy way.\n\n' +
+  'Otherwise, from a terminal with SSH or console access to the Pi running Pi Hub:\n\n' +
+  'cd ~/pihub/gateway   (or wherever it\'s installed)\n' +
+  'node ../scripts/reset-password.mjs "your new password"\n' +
+  'sudo systemctl restart pihub\n\n' +
+  'Then sign in here with that new password.'));
+
 // ---- show / hide password ----
 function revealable(input) {
   const btn = el('button', { type: 'button', className: 'reveal', textContent: 'Show', title: 'Show or hide the password' });
@@ -1102,6 +1116,21 @@ async function openTerminal(h) {
   });
   term.open(holder);
   fit.fit();
+
+  // Ctrl+C copies the selection instead of sending an interrupt, same as most Linux terminals;
+  // with nothing selected it still sends ^C as usual. Right-click copies the selection too.
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.type === 'keydown' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && (e.key === 'c' || e.key === 'C') && term.hasSelection()) {
+      navigator.clipboard.writeText(term.getSelection());
+      return false;
+    }
+    return true;
+  });
+  holder.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const t = term.getSelection();
+    if (t) navigator.clipboard.writeText(t);
+  });
 
   // On-screen keys for phones: Esc/Tab/arrows, a sticky Ctrl, Paste/Copy and text size.
   // With a mouse but no touchscreen or physical keyboard (an Android box run by mouse alone),
