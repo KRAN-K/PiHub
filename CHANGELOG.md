@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.67
+- Right-click in the terminal now always pastes (not copy-if-selected), and Ctrl+V keeps working too. Added an **Enter** key to the on-screen keybar.
+
 ## v2.66
 - Fixed: **Ctrl+V didn't paste** into the terminal, and **right-click always copied, even with nothing selected** (so it couldn't paste either). Ctrl+V now pastes reliably; right-click copies the selection if there is one, otherwise pastes — same as most terminals.
 

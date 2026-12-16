@@ -1199,7 +1199,7 @@ async function openTerminal(h) {
   });
   holder.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    if (term.hasSelection()) copySelection(); else pasteClipboard();
+    pasteClipboard();
   });
 
   // On-screen keys for phones: Esc/Tab/arrows, a sticky Ctrl, Paste/Copy and text size.
@@ -1211,7 +1211,7 @@ async function openTerminal(h) {
   const act = (label, fn, title) => el('button', { textContent: label, title, onclick: async () => { try { await fn(); } catch {} term.focus(); } });
   keys.append(
     ...(window.PiHubNative ? [el('button', { textContent: '⌨ Keyboard', title: 'Show the on-screen keyboard', onclick: () => { term.focus(); popKeyboard(); } })] : []),
-    key('Esc', '\x1b'), key('Tab', '\t'), ctrlBtn, key('↑', '\x1b[A'), key('↓', '\x1b[B'), key('←', '\x1b[D'), key('→', '\x1b[C'), key('|', '|'), key('~', '~'), key('-', '-'), key('/', '/'),
+    key('Esc', '\x1b'), key('Tab', '\t'), key('Enter', '\r'), ctrlBtn, key('↑', '\x1b[A'), key('↓', '\x1b[B'), key('←', '\x1b[D'), key('→', '\x1b[C'), key('|', '|'), key('~', '~'), key('-', '-'), key('/', '/'),
     act('Paste', pasteClipboard, 'Paste from clipboard'),
     act('Copy', copySelection, 'Copy the selected text'),
     act('A−', () => setFontSize(term.options.fontSize - 1), 'Smaller text'),
