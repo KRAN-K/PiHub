@@ -1,6 +1,10 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.69
+- New **📜 Activity log** (next to Settings): records sign-ins (and wrong-password attempts), password changes, hosts added/edited/deleted, lock/unlock/lockdown, Terminal/Files/Desktop sessions opened, PIN and settings changes, and updates — each with a timestamp, the device it came from (Pi Hub app / Windows / Mac / Linux / Android / iOS browser), and its IP. Pi Hub has one shared password rather than separate logins, so "who" means which device, not a name. A **Clear log** button is included. Capped automatically so it can't grow without bound.
+- The Android app's own browser identifies itself in the activity log (needs the new APK; everything else here is web-only).
+
 ## v2.68
 - Fixed: right-click in the terminal now shows the browser's own normal menu (Copy, Paste, Select All, etc.) — the terminal library already wires this up on its own, and a leftover custom handler from v2.67/2.66 was silently blocking it from ever appearing.
 

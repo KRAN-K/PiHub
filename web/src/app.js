@@ -120,6 +120,39 @@ function buildVirtualKeyboard() {
     if (vkb.isShown()) vkb.hide(); else vkb.show($('#pw'));
   };
 }
+// ---- activity log: who signed in, from what device, and what they did ----
+const AUDIT_LABELS = {
+  login: 'Signed in', login_failed: 'Wrong password',
+  password_changed: 'Changed the password', password_change_failed: 'Tried to change the password (wrong current one)',
+  host_added: 'Added a host', host_edited: 'Edited a host', host_deleted: 'Deleted a host',
+  host_locked: 'Locked a card', host_unlocked: 'Unlocked a card', unlock_failed: 'Wrong PIN unlocking a card',
+  lockdown: 'Locked down cards', sftp_opened: 'Opened Files (SFTP)', vnc_opened: 'Opened Desktop (VNC)',
+  terminal_opened: 'Opened a terminal', pin_set: 'Set the PIN', pin_removed: 'Removed the PIN',
+  settings_changed: 'Changed settings', update_started: 'Started an update', audit_log_cleared: 'Cleared this log',
+};
+$('#openAudit').addEventListener('click', async () => {
+  const p = ask('Activity log', [], 'Close',
+    'Pi Hub has one shared password rather than separate accounts, so "who" here means which device signed in — not a name.');
+  const list = el('div', { className: 'auditlist dim' }, 'Loading…');
+  const clearBtn = el('button', { type: 'button', textContent: '🗑 Clear log' });
+  clearBtn.onclick = async () => {
+    if (!confirm('Clear the whole activity log? This cannot be undone.')) return;
+    try { await api('/api/audit', { method: 'DELETE' }); load(); } catch (e) { alert(e.message); }
+  };
+  $('#dlgForm').insertBefore(el('div', { className: 'auditbox' }, clearBtn, list), $('#dlgForm .btns'));
+  async function load() {
+    try {
+      const { entries } = await api('/api/audit');
+      list.replaceChildren(...(entries.length ? entries.map((e) => el('div', { className: 'auditrow' },
+        el('span', { className: 'auditwhen', textContent: new Date(e.ts).toLocaleString() }),
+        el('span', { className: 'auditwhat', textContent: (AUDIT_LABELS[e.action] || e.action) + (e.detail ? ': ' + e.detail : '') }),
+        el('span', { className: 'auditdim dim', textContent: e.device + ' · ' + e.ip }),
+      )) : [el('div', { className: 'dim', textContent: 'Nothing logged yet.' })]));
+    } catch (e) { list.textContent = 'Could not load: ' + e.message; }
+  }
+  load();
+  return p;
+});
 $('#forgotPw').addEventListener('click', () => ask('Forgot password?', [], 'Close',
   'Pi Hub has no email on file, so there\'s no "reset link" — the password only lives on your Pi.\n\n' +
   'If you\'re already signed in on another device (like a saved side panel or browser), open ⚙️ Settings there and use 🔑 Change password instead — that\'s the easy way.\n\n' +
