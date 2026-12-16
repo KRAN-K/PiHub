@@ -1,6 +1,11 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.74
+- Fixed: "Online" and "Tailscale running ✓" weren't actually rendering green — fixed so they always are, independent of any warning shown below them.
+- The ⚠️ SSH-not-answering warning is now its own red, tappable button — tap it for specific, step-by-step fixes for that device's OS (Android: the exact Termux commands, plus the Battery/Termux:Boot settings that actually stop it from recurring; Windows: the PowerShell commands; Pi/Linux: the systemctl command or the raspi-config menu path) with a one-tap "Copy the fix command" instead of the old one-line generic hint.
+- Replaced the 🛡 shield icon on the Protect-app button (it was rendering as an unrelated heart icon on some phones) with 🔐, which displays correctly everywhere.
+
 ## v2.73
 - The **🛡 Protect app** button on Android cards now actually shows its real state, checked live on the box: red "🛡 Uninstall not protected" or green "🛡 Uninstall protected" — it used to always say "Protect app" no matter what. Tapping it now toggles both ways (it can turn protection off again, not just on).
 

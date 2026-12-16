@@ -197,15 +197,17 @@ header nav{min-width:118px}
 .hiddenhosts .hrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;margin-top:6px}
 .dlbanner{position:fixed;left:12px;right:12px;bottom:14px;z-index:99;background:#14304d;color:#fff;border:1px solid #2b5c8f;border-radius:10px;padding:12px 14px;font-size:15px;line-height:1.4}
 .dlbanner.bad{background:#4a1520;border-color:#d6203b}
-.tsline{font-size:12px;color:var(--dim)}.tsline.on{color:#2fbf71}.tsline.off{color:#e0546a}.tsline.warn{color:#d9a441}
+.tsline{font-size:12px;color:var(--dim)}
 .htitle{min-width:0}
 .htitle>.hname{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.2;font-size:16px}
 .htitle>.hctl{display:flex;align-items:center;gap:2px;flex:none}
 .htitle .grip{margin-left:0}
 .tsline{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:baseline}
 .tsline b.on{color:#2fbf71}.tsline b.off{color:#e0546a}
+.tsline span.on{color:#2fbf71}.tsline span.off{color:#e0546a}.tsline span.dim{color:var(--dim)}
 .tsline .gwtag{color:var(--dim);font-weight:600;margin-right:2px}
-.sshhint{color:#d9a441;font-size:12px}
+button.sshhint{display:block;width:100%;text-align:left;background:#3a1016;border:1px solid #d6203b;color:#ff8c96;font-size:12px;font-weight:600;padding:6px 8px;border-radius:6px;cursor:pointer;margin-top:3px}
+button.sshhint:hover{background:#4a1520}
 .applock.on{background:#1e5c3a;border-color:#2fbf71;color:#b9f3cf}
 .applock.off{background:#5c1e26;border-color:#d6203b;color:#f8c3cb}
 .htitle{gap:6px}

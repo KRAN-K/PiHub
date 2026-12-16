@@ -478,10 +478,36 @@ function devParts(h, autoType, autoOs) {
 }
 const osClass = (os) => /pi os/i.test(os) ? 'pios' : /android/i.test(os) ? 'android' : /windows/i.test(os) ? 'windows' : 'linux';
 // What a card needs so SSH actually answers, once Tailscale says the device is reachable but
-// nothing picks up on the SSH port (same wording as the server's own connection-error messages).
-const sshHint = (h) => h.os === 'android' ? 'open Termux and run sshd (or the setup command)'
-  : h.os === 'windows' ? 'turn on OpenSSH Server and start its service'
-  : 'turn on SSH on the device (raspi-config, or sudo systemctl enable --now ssh)';
+// nothing picks up on the SSH port. Tailored per OS, with a copyable one-liner for the actual fix.
+function showSshFix(h) {
+  const port = h.sshPort || 22;
+  const androidCmd = 'curl -fsSL ' + INSTALL_BASE + '/pihub-android.sh | bash';
+  const winCmd = 'Set-Service sshd -StartupType Automatic; Start-Service sshd';
+  const linuxCmd = 'sudo systemctl enable --now ssh';
+  let msg, cmd;
+  if (h.os === 'android') {
+    cmd = androidCmd;
+    msg = `${h.name} isn't answering on port ${port}. Two fixes, fastest first:\n\n` +
+      `1) Right now: open Termux on the device itself and type:\n   sshd\n\n` +
+      `2) So this stops happening again: in Termux, run the setup command below — it restarts SSH and reinstalls the autostart script, safe to run again. Then do two things outside Termux, in Android's own Settings: open Settings > Apps > Termux > Battery and set it to Unrestricted (Android killing Termux in the background is the #1 cause of this), and if you haven't already, install the "Termux:Boot" app and open it once — without it, SSH never restarts after a reboot.`;
+  } else if (h.os === 'windows') {
+    cmd = winCmd;
+    msg = `${h.name} isn't answering on port ${port}. On that PC, open PowerShell as Administrator and run the command below — it turns on OpenSSH Server and sets it to start automatically from now on.\n\n` +
+      `If it says the service doesn't exist, install it first: Settings > Apps > Optional features > Add a feature > OpenSSH Server, then run the command.`;
+  } else {
+    cmd = linuxCmd;
+    msg = `${h.name} isn't answering on port ${port}. On that box, run the command below — it turns SSH on now and sets it to start automatically on every boot from now on.\n\n` +
+      `On a Raspberry Pi you can do the same thing from the desktop instead: Preferences > Raspberry Pi Configuration > Interfaces > SSH > Enable.`;
+  }
+  const p = ask(`Fix SSH on ${h.name}`, [], 'Close', msg);
+  const copyBtn = el('button', { type: 'button', textContent: '📋 Copy the fix command' });
+  copyBtn.onclick = async () => {
+    try { await navigator.clipboard.writeText(cmd); copyBtn.textContent = '✅ Copied'; setTimeout(() => { copyBtn.textContent = '📋 Copy the fix command'; }, 1500); }
+    catch { alert('Could not copy automatically — select it by hand:\n\n' + cmd); }
+  };
+  $('#dlgForm').insertBefore(el('div', { className: 'auditbox' }, copyBtn, el('div', { className: 'dim', style: 'font-family:monospace;font-size:12px;margin-top:6px;word-break:break-all', textContent: cmd })), $('#dlgForm .btns'));
+  return p;
+}
 function devBadgeEls(h, autoType, autoOs) {
   const { type, os } = devParts(h, autoType, autoOs);
   return [
@@ -715,7 +741,7 @@ async function refresh() {
         ...(h.authType === 'key' ? [] : [el('button', { className: 'owner-only', textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
         ...(h.os === 'android' ? [el('button', { textContent: h.badgeOn ? '🫥 Hide cover' : '🫥 Cover badge', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) })] : []),
-        ...(h.os === 'android' ? [el('button', { id: 'apl-' + h.id, className: 'applock ' + (h.appProtected ? 'on' : h.appProtected === false ? 'off' : ''), textContent: h.appProtected ? '🛡 Uninstall protected' : '🛡 Uninstall not protected', title: 'Make the Pi Hub app harder to uninstall by accident (not a password lock)', onclick: () => protectApp(h) })] : []),
+        ...(h.os === 'android' ? [el('button', { id: 'apl-' + h.id, className: 'applock ' + (h.appProtected ? 'on' : h.appProtected === false ? 'off' : ''), textContent: h.appProtected ? '🔐 Uninstall protected' : '🔐 Uninstall not protected', title: 'Make the Pi Hub app harder to uninstall by accident (not a password lock)', onclick: () => protectApp(h) })] : []),
         el('button', { className: 'owner-only', textContent: '✏️ Edit', onclick: () => editHost(h) }),
       )));
   }
@@ -781,12 +807,15 @@ async function loadStatus() {
         : s.ts === 'offline' ? `Tailscale off, or device off${ago ? ' · seen ' + ago : ''}`
         : 'Not on your tailnet';
       const sshDown = s.online && s.portUp === false;
+      // Each piece sets its own color now (online/offline, the Tailscale note, the SSH warning) —
+      // none of them inherit from the line as a whole, so one being a warning never dims or
+      // recolors the other two.
       ts.replaceChildren(
         ...(s.gateway ? [el('span', { className: 'gwtag', textContent: '🏠 Runs Pi Hub' })] : []),
         el('b', { className: s.online ? 'on' : 'off', textContent: s.online ? 'Online' : 'Offline' }),
-        ' · ' + t,
-        ...(sshDown ? [el('br'), el('span', { className: 'sshhint', title: sshHint(h), textContent: `⚠️ SSH not answering on port ${h.sshPort || 22} — ${sshHint(h)}` })] : []));
-      ts.className = 'tsline ' + (sshDown ? 'warn' : s.ts === 'running' ? 'on' : s.ts === 'offline' ? 'off' : 'warn');
+        el('span', { className: s.ts === 'running' ? 'on' : s.ts === 'offline' ? 'off' : 'dim', textContent: ' · ' + t }),
+        ...(sshDown ? [el('br'), el('button', { type: 'button', className: 'sshhint', title: 'Tap for how to fix this', textContent: `⚠ SSH not answering on port ${h.sshPort || 22} — tap to fix`, onclick: () => showSshFix(h) })] : []));
+      ts.className = 'tsline';
     }
   }
 }
@@ -1197,7 +1226,7 @@ const BADGE_TITLES = { h: '🫥 Choose the cover picture', p: 'Shown in the top-
 function paintAppLock(h) {
   const btn = document.getElementById('apl-' + h.id); if (!btn) return;
   btn.className = 'applock ' + (h.appProtected ? 'on' : h.appProtected === false ? 'off' : '');
-  btn.textContent = h.appProtected ? '🛡 Uninstall protected' : '🛡 Uninstall not protected';
+  btn.textContent = h.appProtected ? '🔐 Uninstall protected' : '🔐 Uninstall not protected';
 }
 async function checkAppLock(h) {
   try { const r = await api(`/api/hosts/${h.id}/applock`); h.appProtected = r.unknown ? h.appProtected : r.protected; }
