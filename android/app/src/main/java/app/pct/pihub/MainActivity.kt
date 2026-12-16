@@ -18,6 +18,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import org.json.JSONObject
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -66,6 +67,14 @@ class MainActivity : ComponentActivity() {
                 @JavascriptInterface fun copyText(t: String) { runOnUiThread {
                     (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Pi Hub", t))
                     Toast.makeText(this@MainActivity, "Copied", Toast.LENGTH_SHORT).show() } }
+                // With a mouse attached (no touchscreen, no physical keyboard), Android does not
+                // assume you want the on-screen keyboard just because a text box got focus, so the
+                // Terminal's keybar has a button that asks for it directly instead.
+                @JavascriptInterface fun showKeyboard() { runOnUiThread {
+                    web.requestFocus()
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                    imm.showSoftInput(web, InputMethodManager.SHOW_FORCED)
+                } }
             }, "PiHubNative")
             webViewClient = object : WebViewClient() {
                 override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {

@@ -34,6 +34,9 @@ dialog::backdrop{background:#000a}
 .keybar{display:none;position:absolute;left:0;right:0;bottom:0;z-index:4;gap:4px;padding:4px;background:var(--panel);border-top:1px solid var(--line);overflow-x:auto}
 .keybar button{padding:7px 11px;flex:none}.keybar button.on{background:var(--acc);border-color:var(--acc)}
 @media (pointer:coarse){.keybar{display:flex}.session .term{bottom:44px}}
+/* Also show it in the Android app itself, even with a mouse (pointer:fine) and no touchscreen:
+   that's exactly when there's no physical keyboard and no automatic on-screen one either. */
+.nativeapp .keybar{display:flex}.nativeapp .session .term{bottom:44px}
 
 .files{padding:10px;overflow:auto}
 .fbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}.fbar .grow{flex:1;min-width:140px}

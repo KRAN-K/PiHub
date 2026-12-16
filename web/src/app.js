@@ -43,7 +43,7 @@ $('#loginForm').addEventListener('submit', async (e) => {
     start();
   } catch (err) { $('#loginErr').textContent = err.message; }
 });
-if (window.PiHubNative) { $('#server').classList.remove('hidden'); $('#server').onclick = () => window.PiHubNative.changeServer(); }
+if (window.PiHubNative) { $('#server').classList.remove('hidden'); $('#server').onclick = () => window.PiHubNative.changeServer(); document.body.classList.add('nativeapp'); }
 $('#logout').addEventListener('click', () => { sessions.forEach((s) => s.close()); showLogin(); });
 
 // ---- show / hide password ----
@@ -1078,8 +1078,9 @@ async function openTerminal(h) {
   const sendResize = () => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
   const setFontSize = (n) => { term.options.fontSize = Math.min(28, Math.max(9, n)); fit.fit(); };
 
+  const popKeyboard = () => window.PiHubNative?.showKeyboard?.();
   const sess = addSession('💻 ' + h.name, view, {
-    focus: () => requestAnimationFrame(() => { fit.fit(); term.focus(); }),
+    focus: () => requestAnimationFrame(() => { fit.fit(); term.focus(); popKeyboard(); }),
     close: () => { try { ws?.close(); } catch {} ro.disconnect(); term.dispose(); },
     setFontSize,
   });
@@ -1087,11 +1088,15 @@ async function openTerminal(h) {
   fit.fit();
 
   // On-screen keys for phones: Esc/Tab/arrows, a sticky Ctrl, Paste/Copy and text size.
+  // With a mouse but no touchscreen or physical keyboard (an Android box run by mouse alone),
+  // Android won't offer its on-screen keyboard on its own, so there's a button that asks for it.
   let ctrl = false;
   const ctrlBtn = el('button', { textContent: 'Ctrl', onclick: () => { ctrl = !ctrl; ctrlBtn.classList.toggle('on', ctrl); term.focus(); } });
   const key = (label, seq) => el('button', { textContent: label, onclick: () => { send(seq); term.focus(); } });
   const act = (label, fn, title) => el('button', { textContent: label, title, onclick: async () => { try { await fn(); } catch {} term.focus(); } });
-  keys.append(key('Esc', '\x1b'), key('Tab', '\t'), ctrlBtn, key('↑', '\x1b[A'), key('↓', '\x1b[B'), key('←', '\x1b[D'), key('→', '\x1b[C'), key('|', '|'), key('~', '~'), key('-', '-'), key('/', '/'),
+  keys.append(
+    ...(window.PiHubNative ? [el('button', { textContent: '⌨ Keyboard', title: 'Show the on-screen keyboard', onclick: () => { term.focus(); popKeyboard(); } })] : []),
+    key('Esc', '\x1b'), key('Tab', '\t'), ctrlBtn, key('↑', '\x1b[A'), key('↓', '\x1b[B'), key('←', '\x1b[D'), key('→', '\x1b[C'), key('|', '|'), key('~', '~'), key('-', '-'), key('/', '/'),
     act('Paste', async () => send(await navigator.clipboard.readText()), 'Paste from clipboard'),
     act('Copy', async () => { const t = term.getSelection(); if (t) await navigator.clipboard.writeText(t); }, 'Copy the selected text'),
     act('A−', () => setFontSize(term.options.fontSize - 1), 'Smaller text'),
