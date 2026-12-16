@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.78
+- The Fix SSH home-screen shortcut script is now also shown as copy-paste text (with its own Copy button) right below the download link, in both the Add a new device dialog and the ⚠️ SSH-not-answering fix dialog — no need to download the file if you'd rather paste it straight into Termux.
+
 ## v2.77
 - New **"Fix SSH" app** — a separate, tiny APK (`PiHub-FixSSH.apk`, downloadable from Add a new device and from the ⚠️ SSH-not-answering fix dialog) you install once on a rooted Android box. One button, "Fix SSH Now": restarts SSH and reinstalls its autostart script directly with root, no Termux typing, no network path to Pi Hub needed — built for exactly the moment Pi Hub itself can't reach the device.
 - New **"Fix SSH" home-screen shortcut** for the same situation without installing a separate app: the Android setup script now also drops a Termux:Widget shortcut script onto the device, so adding a Termux:Widget widget to the home screen gives a one-tap "Fix SSH" icon. Existing devices can grab the script from the same two places as the new app.

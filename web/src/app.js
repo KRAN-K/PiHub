@@ -318,6 +318,34 @@ $('#openPassword').addEventListener('click', async () => {
 
 // ---- install on a new device ----
 const INSTALL_BASE = 'https://raw.githubusercontent.com/KRAN-K/PiHub/main/install';
+// Kept in sync with install/pihub-fix-ssh-widget.sh -- shown inline so it can be copy-pasted
+// without downloading a file (e.g. typed/pasted straight into Termux on the device).
+const FIX_SSH_WIDGET_SCRIPT = `#!/data/data/com.termux/files/usr/bin/bash
+# Pi Hub "Fix SSH" home-screen shortcut, for the Termux:Widget app.
+set -u
+echo "Restarting SSH..."
+pkill sshd 2>/dev/null
+sshd
+sleep 1
+mkdir -p "$HOME/.termux/boot"
+printf '#!/data/data/com.termux/files/usr/bin/sh\\ntermux-wake-lock\\nsshd\\n' > "$HOME/.termux/boot/pihub-sshd"
+chmod +x "$HOME/.termux/boot/pihub-sshd"
+if pgrep -x sshd >/dev/null 2>&1; then
+  MSG="Pi Hub: SSH is running"
+else
+  MSG="Pi Hub: SSH still isn't running -- open Termux and check for errors"
+fi
+echo "$MSG"
+command -v termux-toast >/dev/null 2>&1 && termux-toast "$MSG"`;
+function copyBox(text, label) {
+  const btn = el('button', { type: 'button', textContent: label || '📋 Copy' });
+  btn.onclick = async () => {
+    try { await navigator.clipboard.writeText(text); btn.textContent = '✅ Copied'; setTimeout(() => { btn.textContent = label || '📋 Copy'; }, 1500); }
+    catch { alert('Could not copy automatically — select it by hand:\n\n' + text); }
+  };
+  return el('div', { className: 'auditbox', style: 'margin-top:8px' }, btn,
+    el('div', { className: 'dim', style: 'font-family:monospace;font-size:11px;margin-top:6px;white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto', textContent: text }));
+}
 $('#addDevice').addEventListener('click', () => { const p = ask('Add a new device', [], 'Close',
   'On a Windows PC, run PiHub-Setup.exe (below). Otherwise run ONE of these on the new device. It joins Tailscale, turns on SSH (and desktop sharing on a Pi), and adds itself here automatically.\n\n' +
   'Raspberry Pi OS (terminal):\ncurl -fsSL ' + INSTALL_BASE + '/pihub-pi.sh | bash\n\n' +
@@ -333,6 +361,7 @@ $('#addDevice').addEventListener('click', () => { const p = ask('Add a new devic
     dl('PiHub.apk', '⬇ Android phone/tablet: Pi Hub app (APK)'),
     dl('PiHub-FixSSH.apk', '⬇ Android box: Fix SSH app (one tap, needs root)'),
     dl('pihub-fix-ssh-widget.sh', '⬇ Android box: Fix SSH home-screen shortcut script')), $('#dlgForm .btns'));
+  $('#dlgForm').insertBefore(copyBox(FIX_SSH_WIDGET_SCRIPT, '📋 Copy the shortcut script instead'), $('#dlgForm .btns'));
   addDeviceSetup();
   addAutoJoin();
   return p; });
@@ -513,6 +542,7 @@ function showSshFix(h) {
     el('a', { className: 'dl', href: '/install/pihub-fix-ssh-widget.sh', download: 'pihub-fix-ssh-widget.sh', textContent: '⬇ Fix SSH home-screen shortcut script' }),
   ] : [];
   $('#dlgForm').insertBefore(el('div', { className: 'auditbox' }, copyBtn, el('div', { className: 'dim', style: 'font-family:monospace;font-size:12px;margin-top:6px;word-break:break-all', textContent: cmd }), ...(extras.length ? [el('div', { className: 'dls', style: 'margin-top:8px' }, ...extras)] : [])), $('#dlgForm .btns'));
+  if (h.os === 'android') $('#dlgForm').insertBefore(copyBox(FIX_SSH_WIDGET_SCRIPT, '📋 Copy the shortcut script instead'), $('#dlgForm .btns'));
   return p;
 }
 function devBadgeEls(h, autoType, autoOs) {
