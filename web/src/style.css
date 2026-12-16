@@ -210,6 +210,7 @@ button.sshhint{display:block;width:100%;text-align:left;background:#3a1016;borde
 button.sshhint:hover{background:#4a1520}
 .applock.on{background:#1e5c3a;border-color:#2fbf71;color:#b9f3cf}
 .applock.off{background:#5c1e26;border-color:#d6203b;color:#f8c3cb}
+.applock.unknown{border-style:dashed;color:var(--dim)}
 .htitle{gap:6px}
 .htitle .hicon{width:34px;height:34px;font-size:20px}
 .htitle .chev{width:14px;flex:none}

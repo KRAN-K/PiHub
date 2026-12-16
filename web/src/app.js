@@ -741,7 +741,7 @@ async function refresh() {
         ...(h.authType === 'key' ? [] : [el('button', { className: 'owner-only', textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
         ...(h.os === 'android' ? [el('button', { textContent: h.badgeOn ? '🫥 Hide cover' : '🫥 Cover badge', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) })] : []),
-        ...(h.os === 'android' ? [el('button', { id: 'apl-' + h.id, className: 'applock ' + (h.appProtected ? 'on' : h.appProtected === false ? 'off' : ''), textContent: h.appProtected ? '🔐 Uninstall protected' : '🔐 Uninstall not protected', title: 'Make the Pi Hub app harder to uninstall by accident (not a password lock)', onclick: () => protectApp(h) })] : []),
+        ...(h.os === 'android' ? [el('button', { id: 'apl-' + h.id, className: 'applock ' + appLockClass(h), textContent: appLockText(h), title: appLockTitle(h), onclick: () => protectApp(h) })] : []),
         el('button', { className: 'owner-only', textContent: '✏️ Edit', onclick: () => editHost(h) }),
       )));
   }
@@ -1223,10 +1223,19 @@ const screenResult = (s) => (s?.shown ? 'the picture is covering the screen' : s
 // ---- cover badge on an Android box, while you're using Desktop on it ----
 let lastBadgeImage = '';
 const BADGE_TITLES = { h: '🫥 Choose the cover picture', p: 'Shown in the top-right corner of the box while the badge is on. It cannot cover Android\'s own screen-sharing chip in the status bar \u2014 only Android itself draws that \u2014 but it keeps the corner from drawing the eye.', noNone: true };
+// h.appProtected is a real tri-state: true (checked, protected), false (checked, not protected),
+// or undefined (never successfully checked yet — no password saved, or can't reach the device,
+// e.g. while its SSH is down). Keep that last case visually distinct: it must never look the same
+// as a confirmed "not protected" (red), or a dead SSH connection would wrongly look like an
+// uninstall-protection problem too.
+const appLockClass = (h) => h.appProtected === true ? 'on' : h.appProtected === false ? 'off' : 'unknown';
+const appLockText = (h) => h.appProtected === true ? '🔐 Uninstall protected' : h.appProtected === false ? '🔐 Uninstall not protected' : '🔐 Protection: unknown';
+const appLockTitle = (h) => h.appProtected === undefined ? "Could not check — save this device's password and make sure SSH is answering, then this will show the real state." : 'Make the Pi Hub app harder to uninstall by accident (not a password lock)';
 function paintAppLock(h) {
   const btn = document.getElementById('apl-' + h.id); if (!btn) return;
-  btn.className = 'applock ' + (h.appProtected ? 'on' : h.appProtected === false ? 'off' : '');
-  btn.textContent = h.appProtected ? '🔐 Uninstall protected' : '🔐 Uninstall not protected';
+  btn.className = 'applock ' + appLockClass(h);
+  btn.textContent = appLockText(h);
+  btn.title = appLockTitle(h);
 }
 async function checkAppLock(h) {
   try { const r = await api(`/api/hosts/${h.id}/applock`); h.appProtected = r.unknown ? h.appProtected : r.protected; }

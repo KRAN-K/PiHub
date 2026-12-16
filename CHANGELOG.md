@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.75
+- Fixed: the Protect-app button showed "Uninstall not protected" with no red color at all whenever Pi Hub couldn't actually check the device (no password saved yet, or its SSH is down) — it was defaulting to the "not protected" wording without the color, which looked broken. It now has a real third state: a neutral, dashed "🔐 Protection: unknown" when it genuinely can't check, so that case never gets confused with a confirmed "not protected."
+
 ## v2.74
 - Fixed: "Online" and "Tailscale running ✓" weren't actually rendering green — fixed so they always are, independent of any warning shown below them.
 - The ⚠️ SSH-not-answering warning is now its own red, tappable button — tap it for specific, step-by-step fixes for that device's OS (Android: the exact Termux commands, plus the Battery/Termux:Boot settings that actually stop it from recurring; Windows: the PowerShell commands; Pi/Linux: the systemctl command or the raspi-config menu path) with a one-tap "Copy the fix command" instead of the old one-line generic hint.
