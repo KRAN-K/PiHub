@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.62
+- Lowered the new password's minimum length from 8 to 4 characters.
+
 ## v2.61
 - New **🔑 Change password** button (next to Settings) to change the Pi Hub sign-in password yourself, without editing anything on the Pi directly. Separate from the short PIN. You type the current and new password straight into the page; Pi Hub only ever stores a salted hash, never the plain text. Existing sign-ins elsewhere (like the extension's side panel) stay signed in.
 

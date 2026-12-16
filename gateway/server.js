@@ -164,7 +164,7 @@ app.post('/api/account/password', auth, (req, res) => {
     Buffer.from(cfg.passwordHash, 'hex'),
   );
   if (!ok) return res.status(403).json({ error: 'Your current password is wrong.' });
-  if (next.length < 8) return res.status(400).json({ error: 'Choose a new password at least 8 characters long.' });
+  if (next.length < 4) return res.status(400).json({ error: 'Choose a new password at least 4 characters long.' });
   const salt = crypto.randomBytes(16).toString('hex');
   cfg.salt = salt;
   cfg.passwordHash = scryptHash(next, salt);

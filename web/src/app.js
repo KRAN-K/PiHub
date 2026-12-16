@@ -136,11 +136,11 @@ $('#openSettings').addEventListener('click', async () => {
 $('#openPassword').addEventListener('click', async () => {
   const r = await ask('Change password', [
     { name: 'current', label: 'Current password', type: 'password', autofocus: true },
-    { name: 'newPassword', label: 'New password, at least 8 characters', type: 'password' },
+    { name: 'newPassword', label: 'New password, at least 4 characters', type: 'password' },
     { name: 'confirm', label: 'Type the new one again', type: 'password' },
   ], 'Change it', 'This is the password you sign in with, not the short PIN. You and anywhere else you are already signed in (like the extension\'s side panel) stay signed in after this.');
   if (!r) return;
-  if (r.newPassword.length < 8) { alert('Choose a new password at least 8 characters long. Nothing was changed.'); return; }
+  if (r.newPassword.length < 4) { alert('Choose a new password at least 4 characters long. Nothing was changed.'); return; }
   if (r.newPassword !== r.confirm) { alert('Those two did not match. Nothing was changed.'); return; }
   try {
     await api('/api/account/password', { method: 'POST', body: { current: r.current, newPassword: r.newPassword } });
