@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.55
+- Fixed a regression from v2.54: closing Desktop on an Android card was force-stopping droidVNC-NG to clear the recording chip, which also made Android silently revoke the app's fast screen-capture mode and mouse/keyboard (Input accessibility) permission. It now only stops the VNC server, not the whole app, so those stay granted.
+
 ## v2.54
 - The cover badge now shows top-left instead of top-right, to sit over the recording chip on boxes that show it there.
 - Closing Desktop on an Android card now tells the box to stop screen sharing, so the red recording chip actually goes away instead of staying on after you leave.
