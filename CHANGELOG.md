@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.64
+- The sign-in screen's **⌨️ Keyboard** button now works in any browser, not just the native app: it opens an on-screen keyboard built into the page itself, for when a physical keyboard is missing or not working. (In the native app it still asks Android's own keyboard first.)
+
 ## v2.63
 - Sign-in screen: added a **Forgot password?** link with recovery steps (change it from an already-signed-in device, or reset it on the Pi itself with the new `scripts/reset-password.mjs`), and an on-screen-keyboard button (native app only, mouse-driven Android boxes).
 - Terminal: **Ctrl+C now copies the selection** instead of sending an interrupt, same as most Linux terminals (with nothing selected it still sends ^C as usual). **Right-click also copies the current selection.**

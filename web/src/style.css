@@ -69,6 +69,13 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 .linklike{background:none;border:none;color:var(--dim);text-decoration:underline;font-size:13px;padding:2px 0;align-self:center;cursor:pointer}
 .linklike:hover{color:var(--fg)}
 
+.vkb{display:flex;flex-direction:column;gap:6px;margin-top:4px;padding:10px;background:#0c0e12;border:1px solid var(--line);border-radius:10px}
+.vkbrow{display:flex;gap:5px;justify-content:center}
+.vkey{flex:1;min-width:0;padding:10px 0;font-size:15px;text-align:center;font-weight:600}
+.vkey.wide{flex:1.6}
+.vkey.space{flex:5}
+.vkey.shift.on{background:var(--acc);border-color:var(--acc);color:#fff}
+
 .about{margin-top:28px;padding-top:12px;border-top:1px solid var(--line)}
 
 .updateinfo{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin-top:10px}

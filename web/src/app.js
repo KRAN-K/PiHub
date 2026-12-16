@@ -46,10 +46,58 @@ $('#loginForm').addEventListener('submit', async (e) => {
 if (window.PiHubNative) { $('#server').classList.remove('hidden'); $('#server').onclick = () => window.PiHubNative.changeServer(); document.body.classList.add('nativeapp'); }
 $('#logout').addEventListener('click', () => { sessions.forEach((s) => s.close()); showLogin(); });
 
-// ---- login screen: on-screen keyboard button (native app only) and forgot-password help ----
-if (window.PiHubNative?.showKeyboard) {
-  $('#pwKeyboard').classList.remove('hidden');
-  $('#pwKeyboard').onclick = () => { $('#pw').focus(); window.PiHubNative.showKeyboard(); };
+// ---- on-screen keyboard: works in any browser, no app or OS keyboard needed ----
+// A fallback for a missing or dead physical keyboard. Types into whichever input was
+// last focused before the keyboard button was clicked.
+function buildVirtualKeyboard() {
+  let shift = false;
+  let target = null;
+  const kb = el('div', { className: 'vkb hidden' });
+  const refocus = () => target && target.focus();
+  const insert = (s) => {
+    if (!target) return;
+    const start = target.selectionStart ?? target.value.length;
+    const end = target.selectionEnd ?? target.value.length;
+    target.value = target.value.slice(0, start) + s + target.value.slice(end);
+    target.selectionStart = target.selectionEnd = start + s.length;
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    refocus();
+  };
+  const backspace = () => {
+    if (!target) return;
+    const start = target.selectionStart ?? target.value.length;
+    const end = target.selectionEnd ?? target.value.length;
+    if (start === end && start > 0) { target.value = target.value.slice(0, start - 1) + target.value.slice(start); target.selectionStart = target.selectionEnd = start - 1; }
+    else { target.value = target.value.slice(0, start) + target.value.slice(end); target.selectionStart = target.selectionEnd = start; }
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    refocus();
+  };
+  const letterKeys = [];
+  const noBlur = (btn) => { btn.onmousedown = (e) => e.preventDefault(); return btn; }; // keep focus/caret in the real input
+  const key = (label, onClick, cls = '') => noBlur(el('button', { type: 'button', className: 'vkey ' + cls, textContent: label, onclick: onClick }));
+  const letterKey = (ch) => { const b = key(ch, () => insert(shift ? ch.toUpperCase() : ch)); letterKeys.push([b, ch]); return b; };
+  const row = (...keys) => el('div', { className: 'vkbrow' }, ...keys);
+  kb.append(
+    row(...[...'1234567890'].map((c) => key(c, () => insert(c)))),
+    row(...[...'qwertyuiop'].map(letterKey)),
+    row(...[...'asdfghjkl'].map(letterKey)),
+    row(key('⇧', () => { shift = !shift; kb.querySelector('.vkey.shift').classList.toggle('on', shift); letterKeys.forEach(([b, ch]) => { b.textContent = shift ? ch.toUpperCase() : ch; }); }, 'wide shift'),
+      ...[...'zxcvbnm'].map(letterKey),
+      key('⌫', backspace, 'wide')),
+    row(key('@', () => insert('@')), key('.', () => insert('.')), key('-', () => insert('-')), key('_', () => insert('_')),
+      key('Space', () => insert(' '), 'space'),
+      key('Done', () => { kb.classList.add('hidden'); refocus(); }, 'wide')));
+  return { el: kb, show: (input) => { target = input; kb.classList.remove('hidden'); input.focus(); }, hide: () => kb.classList.add('hidden'), isShown: () => !kb.classList.contains('hidden') };
+}
+
+// ---- login screen: on-screen keyboard button and forgot-password help ----
+{
+  const vkb = buildVirtualKeyboard();
+  $('#vkb').replaceWith(vkb.el);
+  $('#pwKeyboard').onclick = () => {
+    if (window.PiHubNative?.showKeyboard) { $('#pw').focus(); window.PiHubNative.showKeyboard(); return; }
+    if (vkb.isShown()) vkb.hide(); else vkb.show($('#pw'));
+  };
 }
 $('#forgotPw').addEventListener('click', () => ask('Forgot password?', [], 'Close',
   'Pi Hub has no email on file, so there\'s no "reset link" — the password only lives on your Pi.\n\n' +
