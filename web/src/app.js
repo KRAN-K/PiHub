@@ -526,6 +526,7 @@ async function refresh() {
         ...(h.authType === 'key' ? [] : [el('button', { textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
         ...(h.os === 'android' ? [el('button', { textContent: h.badgeOn ? '🫥 Hide cover' : '🫥 Cover badge', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) })] : []),
+        ...(h.os === 'android' ? [el('button', { textContent: '🛡 Protect app', title: 'Make the Pi Hub app harder to uninstall by accident (not a password lock)', onclick: () => protectApp(h) })] : []),
         el('button', { textContent: '✏️ Edit', onclick: () => editHost(h) }),
       )));
   }
@@ -978,6 +979,11 @@ const screenResult = (s) => (s?.shown ? 'the picture is on the Pi\'s screen' : s
 // ---- cover badge on an Android box, while you're using Desktop on it ----
 let lastBadgeImage = '';
 const BADGE_TITLES = { h: '🫥 Choose the cover picture', p: 'Shown in the top-right corner of the box while the badge is on. It cannot cover Android\'s own screen-sharing chip in the status bar \u2014 only Android itself draws that \u2014 but it keeps the corner from drawing the eye.', noNone: true };
+async function protectApp(h) {
+  if (!confirm(`Make the Pi Hub app on ${h.name} harder to remove?\n\nAndroid will then make whoever tries to uninstall it go to Settings > Security > Device admin apps and deactivate it first. This is a speed bump, not a password: anyone who finds that menu, or anyone with root on the box, can still turn it off.`)) return;
+  try { await api(`/api/hosts/${h.id}/applock`, { method: 'POST' }); alert('Done. Uninstalling the Pi Hub app on that box now asks to deactivate it as a device administrator first.'); }
+  catch (e) { alert(e.message); }
+}
 async function toggleBadge(h) {
   if (h.badgeOn) {
     try { await api(`/api/hosts/${h.id}/overlay`, { method: 'POST', body: { on: false } }); h.badgeOn = false; refresh(); }
@@ -1243,7 +1249,12 @@ async function openDesktop(h) {
   const badge = el('div', { className: 'badge', textContent: 'connecting…' });
   view.append(holder, badge);
   let rfb;
-  const sess = addSession(`🖥 ${h.name} (desktop)`, view, { close: () => { try { rfb?.disconnect(); } catch {} } });
+  const sess = addSession(`🖥 ${h.name} (desktop)`, view, { close: () => {
+    try { rfb?.disconnect(); } catch {}
+    // on an Android box, closing the viewer leaves screen capture (and the red recording chip) running
+    // until something tells it to stop, so ask the device to stop sharing now
+    if (h.os === 'android') api(`/api/hosts/${h.id}/stopshare`, { method: 'POST' }).catch(() => {});
+  } });
   rfb = new RFB(holder, wsUrl('/ws/vnc', { hostId: h.id, ticket: opened.ticket }), { wsProtocols: ['binary'] });
   rfb.scaleViewport = true;
   rfb.resizeSession = false;

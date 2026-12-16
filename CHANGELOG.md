@@ -1,6 +1,11 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.54
+- The cover badge now shows top-left instead of top-right, to sit over the recording chip on boxes that show it there.
+- Closing Desktop on an Android card now tells the box to stop screen sharing, so the red recording chip actually goes away instead of staying on after you leave.
+- New **🛡 Protect app** button on an Android card registers the Pi Hub app as a device administrator, so uninstalling it needs an extra step in Settings first. It's a speed bump, not a password lock.
+
 ## v2.53
 - Fixed the cover badge not appearing (and failing silently): the Pi Hub app needs Android's "draw over other apps" permission, which the server now grants with root before showing the picture.
 

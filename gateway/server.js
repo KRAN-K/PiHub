@@ -1072,6 +1072,34 @@ app.post('/api/hosts/:id/icon', auth, (req, res) => {
 const vncTickets = new Map(); // id -> {hostId, creds|null, exp}
 setInterval(() => { for (const [k, v] of vncTickets) if (v.exp < Date.now()) vncTickets.delete(k); }, 30_000).unref();
 
+// Stop droidVNC-NG's screen capture on an Android box. Closing the Desktop viewer only drops
+// that one connection; the capture (and Android's red recording chip) otherwise keeps running
+// until something tells the box to stop it. Called automatically when Desktop closes.
+const VNC_STOP_CMD = `K=$(su -c "grep -ho 'name=\\"defaults_access_key\\">[^<]*' /data/data/net.christianbeier.droidvnc_ng/shared_prefs/*.xml" 2>/dev/null | sed 's/.*>//' | head -1); su -c "am start-foreground-service -n net.christianbeier.droidvnc_ng/.MainService -a net.christianbeier.droidvnc_ng.ACTION_STOP --es net.christianbeier.droidvnc_ng.EXTRA_ACCESS_KEY $K" >/dev/null 2>&1; sleep 1; su -c "am force-stop net.christianbeier.droidvnc_ng" >/dev/null 2>&1; echo pihub-vnc-stopped`;
+app.post('/api/hosts/:id/stopshare', auth, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (host.os !== 'android') return res.json({ ok: true });
+  if (!host.secret) return res.json({ ok: false, note: "No password saved for this card, so sharing was left running." });
+  try { await runOnHost(host, VNC_STOP_CMD, 10000); res.json({ ok: true }); }
+  catch (e) { res.json({ ok: false, note: String(e.message || e).slice(0, 100) }); }
+});
+// Register the Pi Hub app as a device administrator. Android then makes someone go to
+// Settings > Security > Device admin apps and deactivate it first, before they can uninstall the
+// app the normal way. It is a speed bump, not a password lock: anyone who finds that menu, or
+// anyone with root, can still turn it off.
+const ADMIN_LOCK_CMD = 'su -c "dpm set-active-admin app.pct.pihub/.PiHubDeviceAdmin" 2>&1; echo pihub-admin-done';
+app.post('/api/hosts/:id/applock', auth, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (host.os !== 'android') return res.status(400).json({ error: 'This is only for Android boxes.' });
+  if (!host.secret) return res.status(400).json({ error: "Save this device's password first (the Password button on the card)." });
+  try {
+    const out = await runOnHost(host, ADMIN_LOCK_CMD, 10000);
+    if (/Success|pihub-admin-done/.test(out) && !/Error|Exception|not found/i.test(out)) res.json({ ok: true });
+    else res.status(502).json({ error: 'The box refused: ' + out.replace('pihub-admin-done', '').trim().slice(0, 150) || 'unknown reason. Is the Pi Hub app installed and up to date there?' });
+  } catch (e) { res.status(502).json({ error: 'Could not reach the device: ' + String(e.message || e).slice(0, 100) }); }
+});
 app.post('/api/vnc/open', auth, async (req, res) => {
   const b = req.body || {};
   const host = cfg.hosts.find((h) => h.id === b.hostId);

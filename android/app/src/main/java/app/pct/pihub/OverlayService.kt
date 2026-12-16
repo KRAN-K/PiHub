@@ -46,7 +46,7 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         )
-        lp.gravity = Gravity.TOP or Gravity.END
+        lp.gravity = Gravity.TOP or Gravity.START
         try { wm?.addView(iv, lp); view = iv } catch (e: Exception) { }
     }
 
