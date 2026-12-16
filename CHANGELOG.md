@@ -1,6 +1,11 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.77
+- New **"Fix SSH" app** — a separate, tiny APK (`PiHub-FixSSH.apk`, downloadable from Add a new device and from the ⚠️ SSH-not-answering fix dialog) you install once on a rooted Android box. One button, "Fix SSH Now": restarts SSH and reinstalls its autostart script directly with root, no Termux typing, no network path to Pi Hub needed — built for exactly the moment Pi Hub itself can't reach the device.
+- New **"Fix SSH" home-screen shortcut** for the same situation without installing a separate app: the Android setup script now also drops a Termux:Widget shortcut script onto the device, so adding a Termux:Widget widget to the home screen gives a one-tap "Fix SSH" icon. Existing devices can grab the script from the same two places as the new app.
+- Every button in a card's action grid now wraps its label onto a second line instead of letting it run off the edge — this generalizes the v2.76 fix for the Protect-app button to "Cover badge"/"Hide cover" and any future multi-word button too.
+
 ## v2.76
 - Fixed: the Protect-app button's text ("Uninstall protected" / "Uninstall not protected") was running off the edge of the button instead of wrapping. It's now two lines on purpose — "🔐 Uninstall" on top, the actual state underneath — so it always stays inside the button.
 

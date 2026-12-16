@@ -330,7 +330,9 @@ $('#addDevice').addEventListener('click', () => { const p = ask('Add a new devic
     dl('pihub-pi.sh', '⬇ Pi OS: pihub-pi.sh'),
     dl('pihub-android.sh', '⬇ Android (Termux): pihub-android.sh'),
     dl('PiHub-Setup.exe', '⬇ Windows PC: PiHub-Setup.exe'),
-    dl('PiHub.apk', '⬇ Android phone/tablet: Pi Hub app (APK)')), $('#dlgForm .btns'));
+    dl('PiHub.apk', '⬇ Android phone/tablet: Pi Hub app (APK)'),
+    dl('PiHub-FixSSH.apk', '⬇ Android box: Fix SSH app (one tap, needs root)'),
+    dl('pihub-fix-ssh-widget.sh', '⬇ Android box: Fix SSH home-screen shortcut script')), $('#dlgForm .btns'));
   addDeviceSetup();
   addAutoJoin();
   return p; });
@@ -487,9 +489,10 @@ function showSshFix(h) {
   let msg, cmd;
   if (h.os === 'android') {
     cmd = androidCmd;
-    msg = `${h.name} isn't answering on port ${port}. Two fixes, fastest first:\n\n` +
-      `1) Right now: open Termux on the device itself and type:\n   sshd\n\n` +
-      `2) So this stops happening again: in Termux, run the setup command below — it restarts SSH and reinstalls the autostart script, safe to run again. Then do two things outside Termux, in Android's own Settings: open Settings > Apps > Termux > Battery and set it to Unrestricted (Android killing Termux in the background is the #1 cause of this), and if you haven't already, install the "Termux:Boot" app and open it once — without it, SSH never restarts after a reboot.`;
+    msg = `${h.name} isn't answering on port ${port}. Fixes, fastest first — do these standing at the device:\n\n` +
+      `1) One tap, no typing: install the "Fix SSH" app below once (needs root) — after that, open it and tap "Fix SSH Now" any time this happens. Or set up the Fix SSH home-screen shortcut instead if you'd rather not install a whole app.\n\n` +
+      `2) No extra app: open Termux on the device itself and type:\n   sshd\n\n` +
+      `3) So this stops happening again: in Termux, run the setup command below — it restarts SSH and reinstalls the autostart script, safe to run again. Then do two things outside Termux, in Android's own Settings: open Settings > Apps > Termux > Battery and set it to Unrestricted (Android killing Termux in the background is the #1 cause of this), and if you haven't already, install the "Termux:Boot" app and open it once — without it, SSH never restarts after a reboot.`;
   } else if (h.os === 'windows') {
     cmd = winCmd;
     msg = `${h.name} isn't answering on port ${port}. On that PC, open PowerShell as Administrator and run the command below — it turns on OpenSSH Server and sets it to start automatically from now on.\n\n` +
@@ -505,7 +508,11 @@ function showSshFix(h) {
     try { await navigator.clipboard.writeText(cmd); copyBtn.textContent = '✅ Copied'; setTimeout(() => { copyBtn.textContent = '📋 Copy the fix command'; }, 1500); }
     catch { alert('Could not copy automatically — select it by hand:\n\n' + cmd); }
   };
-  $('#dlgForm').insertBefore(el('div', { className: 'auditbox' }, copyBtn, el('div', { className: 'dim', style: 'font-family:monospace;font-size:12px;margin-top:6px;word-break:break-all', textContent: cmd })), $('#dlgForm .btns'));
+  const extras = h.os === 'android' ? [
+    el('a', { className: 'dl', href: '/install/PiHub-FixSSH.apk', download: 'PiHub-FixSSH.apk', textContent: '⬇ Fix SSH app (one-tap, needs root)' }),
+    el('a', { className: 'dl', href: '/install/pihub-fix-ssh-widget.sh', download: 'pihub-fix-ssh-widget.sh', textContent: '⬇ Fix SSH home-screen shortcut script' }),
+  ] : [];
+  $('#dlgForm').insertBefore(el('div', { className: 'auditbox' }, copyBtn, el('div', { className: 'dim', style: 'font-family:monospace;font-size:12px;margin-top:6px;word-break:break-all', textContent: cmd }), ...(extras.length ? [el('div', { className: 'dls', style: 'margin-top:8px' }, ...extras)] : [])), $('#dlgForm .btns'));
   return p;
 }
 function devBadgeEls(h, autoType, autoOs) {

@@ -430,10 +430,11 @@ app.post('/api/sftp/:sid/delete', auth, sftpAuth, (req, res) => {
 // Latest Android app and Windows installer come from the GitHub release (the Pi must have internet access).
 // The APK for this gateway's own version (no GitHub API call needed).
 app.get('/install/PiHub.apk', (_req, res) => res.redirect(`https://github.com/KRAN-K/PiHub/releases/download/v${VERSION}/PiHub-v${VERSION}.apk`));
+app.get('/install/PiHub-FixSSH.apk', (_req, res) => res.redirect(`https://github.com/KRAN-K/PiHub/releases/download/v${VERSION}/PiHub-FixSSH-v${VERSION}.apk`));
 app.get('/install/PiHub-Setup.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiHub-Setup.exe'));
 
 // ---------- installer downloads (public scripts, no secrets) ----------
-const INSTALL_FILES = ['Install-PiHub.desktop', 'pihub-pi.sh', 'pihub-android.sh'];
+const INSTALL_FILES = ['Install-PiHub.desktop', 'pihub-pi.sh', 'pihub-android.sh', 'pihub-fix-ssh-widget.sh'];
 app.get('/install/:file', (req, res) => {
   const f = req.params.file;
   if (!INSTALL_FILES.includes(f)) return res.sendStatus(404);

@@ -24,6 +24,15 @@ printf '#!/data/data/com.termux/files/usr/bin/sh\ntermux-wake-lock\nsshd\n' > "$
 chmod +x "$HOME/.termux/boot/pihub-sshd"
 echo "For SSH to restart after a reboot, install the 'Termux:Boot' app and open it once."
 
+# A "Fix SSH" home-screen shortcut, for when SSH stops answering later and someone is standing
+# at the device. Does nothing on its own -- it only appears once the free "Termux:Widget" app is
+# installed and a widget is added to the home screen picking "pihub-fix-ssh".
+mkdir -p "$HOME/.shortcuts"
+curl -fsSL -o "$HOME/.shortcuts/pihub-fix-ssh" https://raw.githubusercontent.com/KRAN-K/PiHub/main/install/pihub-fix-ssh-widget.sh 2>/dev/null \
+  && chmod +x "$HOME/.shortcuts/pihub-fix-ssh" \
+  && echo "Added a 'Fix SSH' shortcut script too -- install the 'Termux:Widget' app and add it to the home screen to use it with one tap." \
+  || echo "(Could not fetch the Fix SSH shortcut script -- not critical, everything else above still worked.)"
+
 say "4/4 Adding this device to Pi Hub"
 TS_IP="$(ip -4 addr show 2>/dev/null | grep -o '100\.[0-9]*\.[0-9]*\.[0-9]*' | head -n1)"
 if [ -z "$TS_IP" ]; then
