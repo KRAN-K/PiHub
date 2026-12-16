@@ -1651,7 +1651,7 @@ async function checkUpdates() {
     if (gw) {
       if (newer(parseVer(latest), parseVer(gw))) {
         line(`Pi: v${gw} → ${latest} available`, 'new');
-        const manual = 'cd ~/pi-hub && git pull && (cd web && npm run build) && sudo systemctl restart pihub';
+        const manual = 'cd ~/pi-hub && git checkout -- . && git pull && (cd web && npm run build) && sudo systemctl restart pihub';
         const status = el('div', { className: 'uline dim' });
         const both = appUpdate && !!apk;
         const upBtn = el('button', { className: 'primary', textContent: both ? `⬇ Update all ${latest}` : `⬇ Update ${latest}`, onclick: async () => {

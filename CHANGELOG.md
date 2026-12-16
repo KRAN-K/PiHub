@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.80
+- Fixed **Update** failing with "Please commit your changes or stash them before you merge. Aborting": the update script's own `npm install` step was leaving `package-lock.json` locally modified, which then blocked the *next* update's `git pull`. It now discards any such local drift before pulling, since the Pi is never meant to hold real local edits.
+
 ## v2.79
 - Fixed **Cover badge** still showing as one line: the v2.78 fix only let the button's text wrap if the button turned out too narrow for it, and this button was wide enough that it never did. It now forces "Cover" / "badge" (or "Hide" / "cover") onto their own lines, the same way **Uninstall / not protected** already does, instead of waiting on CSS wrapping.
 

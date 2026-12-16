@@ -466,6 +466,11 @@ app.post('/api/update-pi', auth, requireOwner, (req, res) => {
   (async () => {
     const npm = path.join(path.dirname(process.execPath), 'npm');
     try {
+      // This update script's own earlier npm install steps can leave package-lock.json
+      // (or similar) locally modified, which then blocks the next pull with "local changes
+      // would be overwritten by merge". The Pi is never meant to hold real local edits —
+      // GitHub is the source of truth — so discard any tracked-file drift before pulling.
+      await runCmd('git', ['checkout', '--', '.'], ROOT, 30000);
       await runCmd('git', ['pull', '--ff-only'], ROOT, 120000);
       await runCmd(npm, ['install', '--omit=dev', '--no-audit', '--no-fund'], path.join(ROOT, 'gateway'));
       await runCmd(npm, ['install', '--no-audit', '--no-fund'], path.join(ROOT, 'web'));
