@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.58
+- Cleaned up the top bar on phones: it had years of small layout patches stacked on top of each other, which could squeeze the Home tab down to nothing or leave an open session tab showing as a bare sliver of color. The Home tab now always stays fully visible, other open tabs scroll properly instead of getting clipped, and Server/Sign out collapse to icon-only on narrow screens instead of wrapping their text.
+
 ## v2.57
 - Fixed the drag-to-reorder grip (⠿) grabbing cards by accident while scrolling the device list on a phone. A quick swipe over it now just scrolls; only a brief press-and-hold on the grip starts a drag.
 
