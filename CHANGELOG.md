@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.61
+- New **🔑 Change password** button (next to Settings) to change the Pi Hub sign-in password yourself, without editing anything on the Pi directly. Separate from the short PIN. You type the current and new password straight into the page; Pi Hub only ever stores a salted hash, never the plain text. Existing sign-ins elsewhere (like the extension's side panel) stay signed in.
+
 ## v2.60
 - Fixed the "Updates" result squeezing itself into an unreadable strip in the top bar (e.g. "App: v2.59 up to date ✓" showing as just "A..."). It now drops down as its own small card under the top bar instead of fighting the tabs for space in the same row.
 

@@ -152,6 +152,26 @@ const auth = (req, res, next) => {
   res.status(401).json({ error: 'Unauthorized' });
 };
 
+// Change the sign-in password. You type both the current and new one straight into the page;
+// Pi Hub never shows or stores the plain text, only a fresh salted hash. Existing sign-ins (this
+// device, the side panel, other devices you're already signed into) keep working, since their
+// tokens aren't tied to the password itself.
+app.post('/api/account/password', auth, (req, res) => {
+  const b = req.body || {};
+  const current = String(b.current ?? ''), next = String(b.newPassword ?? '');
+  const ok = crypto.timingSafeEqual(
+    Buffer.from(scryptHash(current, cfg.salt), 'hex'),
+    Buffer.from(cfg.passwordHash, 'hex'),
+  );
+  if (!ok) return res.status(403).json({ error: 'Your current password is wrong.' });
+  if (next.length < 8) return res.status(400).json({ error: 'Choose a new password at least 8 characters long.' });
+  const salt = crypto.randomBytes(16).toString('hex');
+  cfg.salt = salt;
+  cfg.passwordHash = scryptHash(next, salt);
+  saveConfig(cfg);
+  res.json({ ok: true });
+});
+
 const publicHost = (h) => ({ ...h, secret: undefined, hasSecret: !!h.secret, pin: undefined, hasPin: !!h.pin });
 const slug = () => crypto.randomBytes(5).toString('hex');
 

@@ -132,6 +132,22 @@ $('#openSettings').addEventListener('click', async () => {
   sessions.forEach((s) => s.setFontSize?.(prefs.fontSize));
 });
 
+// ---- change the sign-in password (separate from the PIN) ----
+$('#openPassword').addEventListener('click', async () => {
+  const r = await ask('Change password', [
+    { name: 'current', label: 'Current password', type: 'password', autofocus: true },
+    { name: 'newPassword', label: 'New password, at least 8 characters', type: 'password' },
+    { name: 'confirm', label: 'Type the new one again', type: 'password' },
+  ], 'Change it', 'This is the password you sign in with, not the short PIN. You and anywhere else you are already signed in (like the extension\'s side panel) stay signed in after this.');
+  if (!r) return;
+  if (r.newPassword.length < 8) { alert('Choose a new password at least 8 characters long. Nothing was changed.'); return; }
+  if (r.newPassword !== r.confirm) { alert('Those two did not match. Nothing was changed.'); return; }
+  try {
+    await api('/api/account/password', { method: 'POST', body: { current: r.current, newPassword: r.newPassword } });
+    alert('Password changed. Use the new one the next time you sign in somewhere new.');
+  } catch (e) { alert(e.message); }
+});
+
 // ---- install on a new device ----
 const INSTALL_BASE = 'https://raw.githubusercontent.com/KRAN-K/PiHub/main/install';
 $('#addDevice').addEventListener('click', () => { const p = ask('Add a new device', [], 'Close',
