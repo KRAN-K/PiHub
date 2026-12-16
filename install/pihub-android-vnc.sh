@@ -50,8 +50,15 @@ start() {
     *) su -c "settings put secure enabled_accessibility_services $C:$S" >/dev/null 2>&1 ;;
   esac
   su -c "settings put secure accessibility_enabled 1" >/dev/null 2>&1
+  # open the app's own screen for a moment first: that is what lets it get fast screen-capture
+  # mode silently (using the permission already granted above), instead of the slow fallback mode
+  # that shows the "Slow fallback screen capture" popup - this way neither of us has to tap it
+  su -c "am start -n $PKG/.MainActivity" >/dev/null 2>&1
+  sleep 2
   su -c "am start-foreground-service -n $PKG/.MainService -a $PKG.ACTION_START --es $PKG.EXTRA_ACCESS_KEY $K --ei $PKG.EXTRA_PORT $PORT --es $PKG.EXTRA_PASSWORD $VP --es $PKG.EXTRA_INTERFACE $IF" >/dev/null 2>&1
-  sleep 6
+  sleep 1
+  su -c "input keyevent 3" >/dev/null 2>&1
+  sleep 4
   if up "$IP"; then echo "SHARING IS ON, only on Tailscale ($IP:$PORT)"; else echo "SHARING IS OFF - it didn't start. Is the box unlocked? (droidVNC may be waiting on a permission.)"; exit 1; fi
 }
 
