@@ -1186,20 +1186,21 @@ async function openTerminal(h) {
   term.open(holder);
   fit.fit();
 
-  // Ctrl+C copies the selection instead of sending an interrupt, same as most Linux terminals;
-  // with nothing selected it still sends ^C as usual. Ctrl+V always pastes. Right-click copies
-  // the selection if there is one, otherwise pastes — same as a right-click in most terminals.
+  // xterm already wires up the browser's own right-click menu (it moves its hidden input under
+  // the cursor so the OS's native Copy/Paste options work on it) — we just have to not get in
+  // its way, so there's no custom contextmenu handler here any more.
+  // Ctrl+C still copies the selection instead of sending an interrupt, same as most Linux
+  // terminals (with nothing selected it still sends ^C as usual). Ctrl+V is forced through the
+  // same clipboard read the Paste button uses, since relying on the browser's native paste into
+  // xterm's hidden input isn't reliable everywhere (that's what was failing before); preventing
+  // the key's default handling stops the browser from also pasting natively and doubling it up.
   const copySelection = () => { const t = term.getSelection(); if (t) navigator.clipboard.writeText(t); };
   const pasteClipboard = async () => { try { const t = await navigator.clipboard.readText(); if (t) send(t); } catch {} };
   term.attachCustomKeyEventHandler((e) => {
     if (e.type !== 'keydown' || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return true;
     if ((e.key === 'c' || e.key === 'C') && term.hasSelection()) { copySelection(); return false; }
-    if (e.key === 'v' || e.key === 'V') { pasteClipboard(); return false; }
+    if (e.key === 'v' || e.key === 'V') { e.preventDefault(); pasteClipboard(); return false; }
     return true;
-  });
-  holder.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    pasteClipboard();
   });
 
   // On-screen keys for phones: Esc/Tab/arrows, a sticky Ctrl, Paste/Copy and text size.
