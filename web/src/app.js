@@ -38,8 +38,8 @@ function showLogin() {
 $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    const { token: t } = await api('/api/login', { method: 'POST', body: { password: $('#pw').value } });
-    token = t; localStorage.setItem('pihub.token', t); $('#pw').value = ''; $('#loginErr').textContent = '';
+    const { token: t } = await api('/api/login', { method: 'POST', body: { username: $('#loginUsername').value, password: $('#pw').value } });
+    token = t; localStorage.setItem('pihub.token', t); $('#pw').value = ''; $('#loginUsername').value = ''; $('#loginErr').textContent = '';
     start();
   } catch (err) { $('#loginErr').textContent = err.message; }
 });
@@ -153,6 +153,55 @@ $('#openAudit').addEventListener('click', async () => {
   load();
   return p;
 });
+// ---- members: extra sign-ins limited to the cards you pick for them ----
+async function editMember(m = {}) {
+  const p = ask(m.id ? `Edit ${m.name}` : 'Add a member', [
+    { name: 'username', label: 'Username', value: m.username || '', autofocus: !m.id },
+    { name: 'name', label: 'Display name', value: m.name || '' },
+    { name: 'password', label: m.id ? 'New password (leave blank to keep it)' : 'Password', type: 'password' },
+  ], 'Save');
+  const checks = hosts.map((h) => {
+    const cb = el('input', { type: 'checkbox', checked: (m.allowedHostIds || []).includes(h.id) });
+    return { id: h.id, cb, row: el('label', { className: 'memberhostrow' }, cb, ' ' + h.name) };
+  });
+  $('#dlgForm').insertBefore(el('div', { className: 'memberhosts' },
+    el('small', { textContent: 'Cards this member can see:', style: 'color:var(--dim)' }),
+    ...(checks.length ? checks.map((c) => c.row) : [el('div', { className: 'dim', textContent: 'No cards yet — add a host first.' })])),
+  $('#dlgForm .btns'));
+  const r = await p;
+  if (!r) return null;
+  if (!m.id && !r.password) { alert('Set a password for the new member.'); return null; }
+  try {
+    return await api('/api/members', { method: 'POST', body: { id: m.id, username: r.username, name: r.name, password: r.password, allowedHostIds: checks.filter((c) => c.cb.checked).map((c) => c.id) } });
+  } catch (e) { alert(e.message); return null; }
+}
+async function openMembersDialog() {
+  const p = ask('Members', [], 'Close',
+    'Each member signs in with their own username and password, and sees only the cards you pick for them below.');
+  const list = el('div', { className: 'auditlist dim' }, 'Loading…');
+  const addBtn = el('button', { type: 'button', textContent: '➕ Add a member' });
+  addBtn.onclick = async () => { $('#dlg').close(); await editMember(); openMembersDialog(); };
+  $('#dlgForm').insertBefore(el('div', { className: 'auditbox' }, addBtn, list), $('#dlgForm .btns'));
+  async function load() {
+    try {
+      const members = await api('/api/members');
+      list.replaceChildren(...(members.length ? members.map((m) => el('div', { className: 'auditrow' },
+        el('span', { className: 'auditwhen', textContent: `${m.name} (${m.username})` }),
+        el('span', { className: 'auditwhat', textContent: m.allowedHostIds.length ? m.allowedHostIds.map((id) => hosts.find((h) => h.id === id)?.name || '?').join(', ') : 'No cards yet' }),
+        el('div', { className: 'btns' },
+          el('button', { type: 'button', textContent: '✏️ Edit', onclick: async () => { $('#dlg').close(); await editMember(m); openMembersDialog(); } }),
+          el('button', { type: 'button', textContent: '🗑 Remove', onclick: async () => {
+            if (!confirm(`Remove ${m.name}? They will no longer be able to sign in.`)) return;
+            try { await api(`/api/members/${m.id}`, { method: 'DELETE' }); load(); } catch (e) { alert(e.message); }
+          } }),
+        ),
+      )) : [el('div', { className: 'dim', textContent: 'No members yet.' })]));
+    } catch (e) { list.textContent = 'Could not load: ' + e.message; }
+  }
+  load();
+  return p;
+}
+$('#openMembers').addEventListener('click', openMembersDialog);
 $('#forgotPw').addEventListener('click', () => ask('Forgot password?', [], 'Close',
   'Pi Hub has no email on file, so there\'s no "reset link" — the password only lives on your Pi.\n\n' +
   'If you\'re already signed in on another device (like a saved side panel or browser), open ⚙️ Settings there and use 🔑 Change password instead — that\'s the easy way.\n\n' +
@@ -642,7 +691,7 @@ async function refresh() {
         el('span', { className: 'hname' + (h.name.length > 12 ? ' long' : ''), title: h.name, textContent: h.name }),
         el('span', { className: 'dot', id: 'dot-' + h.id, title: 'Checking…' }),
         el('span', { className: 'hctl' },
-          el('span', { className: 'grip', title: 'Drag to reorder', textContent: '⠿' }),
+          el('span', { className: 'grip owner-only', title: 'Drag to reorder', textContent: '⠿' }),
           el('span', { className: 'hide', title: 'Hide this card (bring it back from "Hidden devices" below)', textContent: '✕', onclick: async () => { try { await api(`/api/hosts/${h.id}/view`, { method: 'POST', body: { hidden: true } }); refresh(); } catch (e) { alert(e.message); } } }))),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
@@ -655,11 +704,11 @@ async function refresh() {
         el('button', { textContent: '📁 Files', onclick: () => openFiles(h) }),
         el('button', { textContent: '🖥 Desktop', onclick: () => openDesktop(h) }),
         el('button', { textContent: 'ℹ️ Details', onclick: () => showDetails(h) }),
-        ...(h.authType === 'key' ? [] : [el('button', { textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
+        ...(h.authType === 'key' ? [] : [el('button', { className: 'owner-only', textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
         ...(h.os === 'android' ? [el('button', { textContent: h.badgeOn ? '🫥 Hide cover' : '🫥 Cover badge', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) })] : []),
         ...(h.os === 'android' ? [el('button', { textContent: '🛡 Protect app', title: 'Make the Pi Hub app harder to uninstall by accident (not a password lock)', onclick: () => protectApp(h) })] : []),
-        el('button', { textContent: '✏️ Edit', onclick: () => editHost(h) }),
+        el('button', { className: 'owner-only', textContent: '✏️ Edit', onclick: () => editHost(h) }),
       )));
   }
   const sl = $('#serviceList'); sl.replaceChildren();
@@ -984,7 +1033,15 @@ function paintMarks() {
       ...(id === last ? [el('span', { className: 'mk last', textContent: '⭐ Last used' })] : []));
   }
 }
-async function loadWhoami() { try { myIp = (await api('/api/whoami')).ip; } catch {} paintMarks(); }
+let account = null;
+async function loadWhoami() {
+  try {
+    const w = await api('/api/whoami');
+    myIp = w.ip; account = w.account;
+    document.body.classList.toggle('member', !account?.isOwner);
+  } catch {}
+  paintMarks();
+}
 
 // ---- PIN lock: auto lock when idle, lock now, lock a single card ----
 const lockScreen = el('div', { id: 'lockScreen', className: 'lockscreen hidden' });
@@ -1574,7 +1631,7 @@ async function autoUpdateCheck(quiet) {
 // ---- boot ----
 function start() {
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-  refresh().catch(() => {});
+  loadWhoami().then(() => refresh().catch(() => {}));
   // finish a combined "Update now": the Pi was updated and this page reloaded, so install the app next
   let thenApp = null; try { thenApp = sessionStorage.getItem('pihub.thenApp'); sessionStorage.removeItem('pihub.thenApp'); } catch {}
   const nv = window.PiHubNative?.version ? window.PiHubNative.version() : null;

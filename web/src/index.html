@@ -14,6 +14,7 @@
     <form id="loginForm" class="card">
       <h1>Pi Hub</h1>
       <small id="verLogin" class="dim"></small>
+      <input id="loginUsername" type="text" placeholder="Username (leave blank for the owner)" autocomplete="username">
       <input id="pw" type="password" placeholder="Password" autocomplete="current-password" required>
       <button type="button" id="pwKeyboard" title="Show a keyboard on screen">⌨️ Keyboard</button>
       <button class="primary">Sign in</button>
@@ -39,12 +40,12 @@
     <main id="views">
       <section id="home" class="view active">
         <h1 id="greeting" class="greeting"></h1>
-        <div class="row"><h2>🖥 Hosts</h2><span class="btns"><button id="refreshStats" title="Refresh Pi status">↻ Status</button><button id="lockdownBtn" title="Lock all the cards you picked at once">🚨 Lockdown</button><button id="collapseAll" title="Collapse or expand every card">⇕ Collapse all</button><button id="addDevice">📲 Install on new device</button><button id="findDevices">🔎 Find devices</button><button id="addAndroidPi">🤖 Add Android Pi</button><button id="addHost">➕ Add host</button></span></div>
+        <div class="row"><h2>🖥 Hosts</h2><span class="btns"><button id="refreshStats" title="Refresh Pi status">↻ Status</button><button id="lockdownBtn" class="owner-only" title="Lock all the cards you picked at once">🚨 Lockdown</button><button id="collapseAll" title="Collapse or expand every card">⇕ Collapse all</button><button id="addDevice" class="owner-only">📲 Install on new device</button><button id="findDevices" class="owner-only">🔎 Find devices</button><button id="addAndroidPi" class="owner-only">🤖 Add Android Pi</button><button id="addHost" class="owner-only">➕ Add host</button></span></div>
         <div id="hostList" class="grid"></div>
         <div id="hiddenHosts"></div>
-        <div class="row"><h2>🔗 Services</h2><button id="addService">➕ Add service</button></div>
-        <div id="serviceList" class="grid"></div>
-        <div class="row about"><small id="ver2" class="dim"></small><span class="btns"><button id="openLock">🔒 PIN and lock</button><button id="openPics">🖼 Lock pictures</button><button id="openSettings">⚙️ Settings</button><button id="openPassword">🔑 Change password</button><button id="openAudit">📜 Activity log</button><a class="coffee-sm" href="https://buymeacoffee.com/whited" target="_blank" rel="noopener noreferrer" title="Pi Hub is free. A coffee keeps it going.">☕ Buy me a coffee</a></span></div>
+        <div class="row owner-only"><h2>🔗 Services</h2><button id="addService">➕ Add service</button></div>
+        <div id="serviceList" class="grid owner-only"></div>
+        <div class="row about"><small id="ver2" class="dim"></small><span class="btns"><button id="openLock" class="owner-only">🔒 PIN and lock</button><button id="openPics" class="owner-only">🖼 Lock pictures</button><button id="openSettings" class="owner-only">⚙️ Settings</button><button id="openPassword">🔑 Change password</button><button id="openAudit" class="owner-only">📜 Activity log</button><button id="openMembers" class="owner-only">👥 Members</button><a class="coffee-sm" href="https://buymeacoffee.com/whited" target="_blank" rel="noopener noreferrer" title="Pi Hub is free. A coffee keeps it going.">☕ Buy me a coffee</a></span></div>
               </section>
     </main>
   </div>

@@ -87,6 +87,7 @@ function loadConfig() {
     ],
     services: [],
     settings: { displayName: '' },
+    members: [],
   };
   saveConfig(cfg);
   if (!process.env.PIHUB_PASSWORD) {
@@ -115,20 +116,32 @@ function decrypt(blob) {
 }
 
 // ---------- tokens ----------
-function makeToken() {
-  const payload = Buffer.from(JSON.stringify({ exp: Date.now() + TOKEN_TTL_MS })).toString('base64url');
+// sub identifies who the token belongs to: 'owner', or a member's id.
+function makeToken(sub = 'owner') {
+  const payload = Buffer.from(JSON.stringify({ exp: Date.now() + TOKEN_TTL_MS, sub })).toString('base64url');
   const sig = crypto.createHmac('sha256', cfg.secret).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
 function verifyToken(token) {
-  if (!token || typeof token !== 'string') return false;
+  if (!token || typeof token !== 'string') return null;
   const [payload, sig] = token.split('.');
-  if (!payload || !sig) return false;
+  if (!payload || !sig) return null;
   const good = crypto.createHmac('sha256', cfg.secret).update(payload).digest('base64url');
   const a = Buffer.from(sig), b = Buffer.from(good);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
-  try { return JSON.parse(Buffer.from(payload, 'base64url').toString()).exp > Date.now(); } catch { return false; }
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const p = JSON.parse(Buffer.from(payload, 'base64url').toString());
+    return p.exp > Date.now() ? p : null;
+  } catch { return null; }
 }
+// Resolves a verified token payload to the signed-in account: the owner, or a still-existing member.
+function accountFor(payload) {
+  if (!payload) return null;
+  if (!payload.sub || payload.sub === 'owner') return { id: 'owner', name: 'Owner', isOwner: true };
+  const m = (cfg.members || []).find((x) => x.id === payload.sub);
+  return m ? { id: m.id, name: m.name, isOwner: false, allowedHostIds: m.allowedHostIds || [] } : null;
+}
+function hostVisible(account, host) { return !!account && (account.isOwner || (account.allowedHostIds || []).includes(host.id)); }
 
 // ---------- login throttle ----------
 const fails = new Map(); // ip -> {count, until}
@@ -159,16 +172,22 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
-// Refuse anything that would open a connection to a locked card
+// Refuse anything that would touch a locked card, or a card this account was never given access to
+// (a member sees only the cards the owner picked for them — this makes that boundary real, not cosmetic).
 app.use((req, res, next) => {
   let id = null;
-  const m = /^\/api\/hosts\/([^/]+)\/(details|sshtest|passtest|stats|meta)$/.exec(req.path);
+  const m = /^\/api\/hosts\/([^/]+)\/(details|sshtest|passtest|stats|meta|view|note|lock|unlock|overlay|applock|stopshare|rename|icon)$/.exec(req.path);
   if (m) id = m[1];
   else if ((req.path === '/api/sftp/open' || req.path === '/api/vnc/open') && req.method === 'POST') id = (req.body || {}).hostId;
   if (!id && req.method === 'DELETE') id = (/^\/api\/hosts\/([^/]+)$/.exec(req.path) || [])[1];
   if (!id && req.method === 'POST' && req.path === '/api/hosts') id = (req.body || {}).id;
   const h = id && cfg.hosts.find((x) => x.id === id);
   if (h && h.locked) return res.status(423).json({ error: LOCKED_MSG });
+  if (h) {
+    const authHeader = req.headers.authorization || '';
+    const account = accountFor(verifyToken(authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''));
+    if (account && !hostVisible(account, h)) return res.status(404).json({ error: 'Unknown host' });
+  }
   next();
 });
 
@@ -180,21 +199,33 @@ app.post('/api/login', (req, res) => {
   const ip = req.ip;
   if (throttled(ip)) return res.status(429).json({ error: 'Too many attempts, try later' });
   const pw = String(req.body?.password ?? '');
+  const username = String(req.body?.username ?? '').trim();
+  if (username) {
+    const m = (cfg.members || []).find((x) => x.username.toLowerCase() === username.toLowerCase());
+    const ok = m && crypto.timingSafeEqual(Buffer.from(scryptHash(pw, m.salt), 'hex'), Buffer.from(m.passwordHash, 'hex'));
+    if (!ok) { recordFail(ip); audit(req, 'login_failed', username); return res.status(401).json({ error: 'Wrong username or password' }); }
+    fails.delete(ip);
+    audit(req, 'login', m.name);
+    return res.json({ token: makeToken(m.id) });
+  }
   const ok = crypto.timingSafeEqual(
     Buffer.from(scryptHash(pw, cfg.salt), 'hex'),
     Buffer.from(cfg.passwordHash, 'hex'),
   );
-  if (!ok) { recordFail(ip); audit(req, 'login_failed'); return res.status(401).json({ error: 'Wrong password' }); }
+  if (!ok) { recordFail(ip); audit(req, 'login_failed', 'owner'); return res.status(401).json({ error: 'Wrong password' }); }
   fails.delete(ip);
-  audit(req, 'login');
-  res.json({ token: makeToken() });
+  audit(req, 'login', 'owner');
+  res.json({ token: makeToken('owner') });
 });
 
 const auth = (req, res, next) => {
   const h = req.headers.authorization || '';
-  if (verifyToken(h.startsWith('Bearer ') ? h.slice(7) : '')) return next();
-  res.status(401).json({ error: 'Unauthorized' });
+  const account = accountFor(verifyToken(h.startsWith('Bearer ') ? h.slice(7) : ''));
+  if (!account) return res.status(401).json({ error: 'Unauthorized' });
+  req.account = account;
+  next();
 };
+const requireOwner = (req, res, next) => (req.account?.isOwner ? next() : res.status(403).json({ error: 'Only the owner can do that.' }));
 
 // Change the sign-in password. You type both the current and new one straight into the page;
 // Pi Hub never shows or stores the plain text, only a fresh salted hash. Existing sign-ins (this
@@ -203,26 +234,25 @@ const auth = (req, res, next) => {
 app.post('/api/account/password', auth, (req, res) => {
   const b = req.body || {};
   const current = String(b.current ?? ''), next = String(b.newPassword ?? '');
-  const ok = crypto.timingSafeEqual(
-    Buffer.from(scryptHash(current, cfg.salt), 'hex'),
-    Buffer.from(cfg.passwordHash, 'hex'),
-  );
-  if (!ok) { audit(req, 'password_change_failed'); return res.status(403).json({ error: 'Your current password is wrong.' }); }
+  const target = req.account.isOwner ? cfg : (cfg.members || []).find((m) => m.id === req.account.id);
+  if (!target) return res.status(404).json({ error: 'Account no longer exists.' });
+  const ok = crypto.timingSafeEqual(Buffer.from(scryptHash(current, target.salt), 'hex'), Buffer.from(target.passwordHash, 'hex'));
+  if (!ok) { audit(req, 'password_change_failed', req.account.name); return res.status(403).json({ error: 'Your current password is wrong.' }); }
   if (next.length < 4) return res.status(400).json({ error: 'Choose a new password at least 4 characters long.' });
   const salt = crypto.randomBytes(16).toString('hex');
-  cfg.salt = salt;
-  cfg.passwordHash = scryptHash(next, salt);
+  target.salt = salt;
+  target.passwordHash = scryptHash(next, salt);
   saveConfig(cfg);
-  audit(req, 'password_changed');
+  audit(req, 'password_changed', req.account.name);
   res.json({ ok: true });
 });
 
 const publicHost = (h) => ({ ...h, secret: undefined, hasSecret: !!h.secret, pin: undefined, hasPin: !!h.pin });
 const slug = () => crypto.randomBytes(5).toString('hex');
 
-app.get('/api/hosts', auth, (_req, res) => res.json(cfg.hosts.map(publicHost)));
+app.get('/api/hosts', auth, (req, res) => res.json(cfg.hosts.filter((h) => hostVisible(req.account, h)).map(publicHost)));
 
-app.post('/api/hosts', auth, (req, res) => {
+app.post('/api/hosts', auth, requireOwner, (req, res) => {
   const b = req.body || {};
   const host = String(b.host || '').trim();
   if (!host || /[\s/]/.test(host)) return res.status(400).json({ error: 'Invalid host' });
@@ -248,7 +278,7 @@ app.post('/api/hosts', auth, (req, res) => {
 });
 
 // Save the order of the host cards: body {ids:[...]}. Unknown ids are ignored; hosts not listed keep their place at the end.
-app.post('/api/hosts/order', auth, (req, res) => {
+app.post('/api/hosts/order', auth, requireOwner, (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
   const byId = new Map(cfg.hosts.map((h) => [h.id, h]));
   const next = [];
@@ -259,7 +289,7 @@ app.post('/api/hosts/order', auth, (req, res) => {
   res.sendStatus(204);
 });
 
-app.delete('/api/hosts/:id', auth, (req, res) => {
+app.delete('/api/hosts/:id', auth, requireOwner, (req, res) => {
   const h = cfg.hosts.find((x) => x.id === req.params.id);
   cfg.hosts = cfg.hosts.filter((x) => x.id !== req.params.id);
   saveConfig(cfg);
@@ -267,9 +297,9 @@ app.delete('/api/hosts/:id', auth, (req, res) => {
   res.sendStatus(204);
 });
 
-app.get('/api/services', auth, (_req, res) => res.json(cfg.services));
+app.get('/api/services', auth, (_req, res) => res.json(cfg.services)); // just links, not per-card secrets, so no visibility boundary needed
 
-app.post('/api/services', auth, (req, res) => {
+app.post('/api/services', auth, requireOwner, (req, res) => {
   const b = req.body || {};
   let url;
   try { url = new URL(String(b.url)); } catch { return res.status(400).json({ error: 'Invalid URL' }); }
@@ -282,7 +312,7 @@ app.post('/api/services', auth, (req, res) => {
   res.json(rec);
 });
 
-app.delete('/api/services/:id', auth, (req, res) => {
+app.delete('/api/services/:id', auth, requireOwner, (req, res) => {
   cfg.services = cfg.services.filter((s) => s.id !== req.params.id);
   saveConfig(cfg);
   res.sendStatus(204);
@@ -425,7 +455,7 @@ const runCmd = (cmd, args, cwd, timeout = 300000) => new Promise((resolve, rejec
     err ? reject(new Error((stderr || err.message).toString().trim().split('\n').slice(-3).join(' '))) : resolve();
   });
 });
-app.post('/api/update-pi', auth, (req, res) => {
+app.post('/api/update-pi', auth, requireOwner, (req, res) => {
   if (updateJob.state === 'running') return res.json({ started: false, state: 'running' });
   if (!fs.existsSync(path.join(ROOT, '.git'))) return res.status(400).json({ error: 'This gateway was not installed from git, so it cannot update itself.' });
   updateJob = { state: 'running', log: '', from: VERSION };
@@ -455,7 +485,7 @@ const isGatewayHost = (h) => {
   if (['127.0.0.1', 'localhost', '::1', os.hostname().toLowerCase()].includes(a)) return true;
   return Object.values(os.networkInterfaces()).flat().some((i) => i && i.address === a);
 };
-app.post('/api/hosts/:id/rename', auth, (req, res) => {
+app.post('/api/hosts/:id/rename', auth, requireOwner, (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
   const name = String(req.body?.newName || '').trim().toLowerCase();
@@ -525,12 +555,46 @@ app.post('/api/enroll', (req, res) => {
   res.json({ ok: true, added: isNew, name: rec.name });
 });
 
-app.get('/api/whoami', auth, (req, res) => res.json({ ip: String(req.ip || '').replace(/^::ffff:/, '') }));
+app.get('/api/whoami', auth, (req, res) => res.json({ ip: String(req.ip || '').replace(/^::ffff:/, ''), account: req.account }));
+
+// ---------- members ----------
+// Extra sign-ins the owner can hand out, each limited to the host cards the owner picked for them.
+const publicMember = (m) => ({ id: m.id, username: m.username, name: m.name, allowedHostIds: m.allowedHostIds || [] });
+app.get('/api/members', auth, requireOwner, (_req, res) => res.json((cfg.members || []).map(publicMember)));
+app.post('/api/members', auth, requireOwner, (req, res) => {
+  const b = req.body || {};
+  const username = String(b.username || '').trim();
+  if (!/^[A-Za-z0-9_.-]{2,30}$/.test(username)) return res.status(400).json({ error: 'Usernames are 2 to 30 characters: letters, numbers, dots, dashes, underscores.' });
+  cfg.members = cfg.members || [];
+  const existing = cfg.members.find((m) => m.id === b.id);
+  if (cfg.members.some((m) => m !== existing && m.username.toLowerCase() === username.toLowerCase())) return res.status(400).json({ error: 'That username is already taken.' });
+  const rec = existing ? { ...existing } : { id: slug() };
+  rec.username = username;
+  rec.name = String(b.name || username).slice(0, 60);
+  rec.allowedHostIds = Array.isArray(b.allowedHostIds) ? b.allowedHostIds.map(String).filter((id) => cfg.hosts.some((h) => h.id === id)) : (existing?.allowedHostIds || []);
+  if (b.password) {
+    if (String(b.password).length < 4) return res.status(400).json({ error: 'Choose a password at least 4 characters long.' });
+    const salt = crypto.randomBytes(16).toString('hex');
+    rec.salt = salt;
+    rec.passwordHash = scryptHash(String(b.password), salt);
+  } else if (!existing) return res.status(400).json({ error: 'Set a password for the new member.' });
+  if (existing) cfg.members[cfg.members.indexOf(existing)] = rec; else cfg.members.push(rec);
+  saveConfig(cfg);
+  audit(req, existing ? 'member_edited' : 'member_added', rec.name);
+  res.json(publicMember(rec));
+});
+app.delete('/api/members/:id', auth, requireOwner, (req, res) => {
+  const m = (cfg.members || []).find((x) => x.id === req.params.id);
+  cfg.members = (cfg.members || []).filter((x) => x.id !== req.params.id);
+  saveConfig(cfg);
+  audit(req, 'member_deleted', m?.name || req.params.id);
+  res.sendStatus(204);
+});
 
 // Who signed in, from what device, and what they did. One shared password, so "who" is really
 // "which device" — there are no separate named accounts.
-app.get('/api/audit', auth, (_req, res) => res.json({ entries: readAudit(500) }));
-app.delete('/api/audit', auth, (req, res) => { try { fs.writeFileSync(AUDIT_FILE, ''); } catch {} audit(req, 'audit_log_cleared'); res.sendStatus(204); });
+app.get('/api/audit', auth, requireOwner, (_req, res) => res.json({ entries: readAudit(500) }));
+app.delete('/api/audit', auth, requireOwner, (req, res) => { try { fs.writeFileSync(AUDIT_FILE, ''); } catch {} audit(req, 'audit_log_cleared'); res.sendStatus(204); });
 
 
 // ---------- PIN code: auto lock + locking cards ----------
@@ -551,7 +615,7 @@ function pinOk(pin, host) {
 const pinWait = () => (Date.now() < pinTries.until ? Math.ceil((pinTries.until - Date.now()) / 1000) : 0);
 const LOCKED_MSG = 'This card is locked. Enter your PIN code to unlock it.';
 
-app.post('/api/pin/set', auth, (req, res) => {
+app.post('/api/pin/set', auth, requireOwner, (req, res) => {
   const b = req.body || {}, pin = String(b.pin || '');
   if (!/^\d{4,12}$/.test(pin)) return res.status(400).json({ error: 'The PIN code must be 4 to 12 digits.' });
   if (cfg.pin && !pinOk(String(b.current || ''), null)) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'The current PIN code is wrong.' });
@@ -561,7 +625,7 @@ app.post('/api/pin/set', auth, (req, res) => {
   audit(req, 'pin_set');
   res.json({ ok: true });
 });
-app.post('/api/pin/remove', auth, (req, res) => {
+app.post('/api/pin/remove', auth, requireOwner, (req, res) => {
   if (!cfg.pin) return res.json({ ok: true });
   if (!pinOk(String((req.body || {}).current || ''), null)) return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'The PIN code is wrong.' });
   delete cfg.pin;
@@ -613,7 +677,7 @@ app.get('/api/lockimages/:id', auth, (req, res) => {
   if (!p) return res.status(404).json({ error: 'Unknown picture' });
   res.type('png').set('Cache-Control', 'private, max-age=3600').sendFile(p);
 });
-app.post('/api/lockimages', auth, (req, res) => {
+app.post('/api/lockimages', auth, requireOwner, (req, res) => {
   const b = req.body || {};
   const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data || ''));
   if (!m) return res.status(400).json({ error: 'Send a PNG picture.' });
@@ -627,7 +691,7 @@ app.post('/api/lockimages', auth, (req, res) => {
   saveConfig(cfg);
   res.json({ ok: true, id });
 });
-app.delete('/api/lockimages/:id', auth, (req, res) => {
+app.delete('/api/lockimages/:id', auth, requireOwner, (req, res) => {
   const i = cfg.lockImages.findIndex((u) => u.id === req.params.id);
   if (i < 0) return res.status(404).json({ error: 'Only pictures you uploaded can be deleted.' });
   try { fs.unlinkSync(path.join(LOCK_UPLOADS, req.params.id + '.png')); } catch {}
@@ -749,7 +813,7 @@ app.post('/api/hosts/:id/lock', auth, async (req, res) => {
   res.json({ ok: true, screen });
 });
 // Lock every selected card in one go (the selection is remembered)
-app.post('/api/lockdown', auth, async (req, res) => {
+app.post('/api/lockdown', auth, requireOwner, async (req, res) => {
   if (!cfg.pin) return res.status(400).json({ error: 'Set the main PIN code first (🔒 PIN and lock at the bottom of the page).' });
   const ids = (Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(String).filter((id) => cfg.hosts.some((h) => h.id === id));
   cfg.lockdown = ids;
@@ -771,8 +835,8 @@ app.post('/api/hosts/:id/unlock', auth, async (req, res) => {
 });
 // ---------- settings + host status ----------
 const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, lockdown: cfg.lockdown || [], badgeImage: cfg.settings.badgeImage || '', tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub' });
-app.get('/api/settings', auth, (_req, res) => res.json(settingsOut()));
-app.post('/api/settings', auth, (req, res) => {
+app.get('/api/settings', auth, requireOwner, (_req, res) => res.json(settingsOut()));
+app.post('/api/settings', auth, requireOwner, (req, res) => {
   const b = req.body || {};
   if ('displayName' in b) cfg.settings.displayName = String(b.displayName ?? '').trim().slice(0, 40);
   if ('tsAuthKey' in b) {
@@ -831,7 +895,7 @@ async function installKey() { // fresh OAuth-minted key if configured, else the 
   if (cfg.tsOauth?.id && cfg.tsOauth.secret) return { key: await mintTailscaleKey(), mode: 'oauth' };
   const k = staticKey(); return k ? { key: k, mode: 'static' } : null;
 }
-app.get('/api/install/personal', auth, async (_req, res) => {
+app.get('/api/install/personal', auth, requireOwner, async (_req, res) => {
   let k; try { k = await installKey(); } catch (e) { return res.json({ set: false, error: e.message }); }
   if (!k) return res.json({ set: false });
   const key = k.key;
@@ -841,7 +905,7 @@ app.get('/api/install/personal', auth, async (_req, res) => {
     windows: `$env:TS_AUTHKEY='${key}'; Invoke-WebRequest ${RAW}/windows/install.ps1 -OutFile "$env:TEMP\\pihub-install.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\\pihub-install.ps1"`,
   });
 });
-app.get('/api/install/personal/:file', auth, async (req, res) => {
+app.get('/api/install/personal/:file', auth, requireOwner, async (req, res) => {
   let k; try { k = await installKey(); } catch (e) { return res.status(502).json({ error: e.message }); }
   if (!k) return res.status(404).json({ error: 'Save a Tailscale key or OAuth client in Settings first' });
   const key = k.key;
@@ -939,11 +1003,11 @@ const guessType = (...names) => {
   for (const n of names) { const m = /(?:raspberry[-\s_]?pi|rpi|\bpi)[-\s_]?(5|4|3|zero(?:[-\s_]?2)?)/i.exec(String(n || '')); if (m) return 'Pi ' + m[1].replace(/[-_]/g, ' ').replace(/^zero/i, 'Zero'); }
   return null;
 };
-app.get('/api/hosts/status', auth, async (_req, res) => {
+app.get('/api/hosts/status', auth, async (req, res) => {
   let tail = [];
   try { tail = tailnetDevices(JSON.parse(await tsCmd(['status', '--json'])), cfg.hosts); } catch {}
   const out = {};
-  await Promise.all(cfg.hosts.map(async (h) => {
+  await Promise.all(cfg.hosts.filter((h) => hostVisible(req.account, h)).map(async (h) => {
     const key = String(h.host).toLowerCase();
     const gw = isGatewayHost(h);
     const d = (gw && tail.find((x) => x.self)) || tail.find((x) => [x.ip, x.dns, x.name].some((v) => v && String(v).toLowerCase() === key));
@@ -1120,7 +1184,7 @@ app.get('/api/hosts/:id/details', auth, async (req, res) => {
   } catch (e) { res.json({ auto: null, meta, reason: 'Could not reach the device: ' + e.message }); }
 });
 
-app.post('/api/hosts/:id/meta', auth, (req, res) => {
+app.post('/api/hosts/:id/meta', auth, requireOwner, (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
   const b = req.body || {};
@@ -1143,7 +1207,7 @@ app.post('/api/hosts/:id/meta', auth, (req, res) => {
 });
 
 // ---------- per-device icon (emoji or small uploaded picture) ----------
-app.post('/api/hosts/:id/icon', auth, (req, res) => {
+app.post('/api/hosts/:id/icon', auth, requireOwner, (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
   const b = req.body || {};
@@ -1227,9 +1291,10 @@ const wssVNC = new WebSocketServer({ noServer: true, maxPayload: 1 << 24, handle
 
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url, 'http://x');
-  const ok = verifyToken(url.searchParams.get('token'));
+  const account = accountFor(verifyToken(url.searchParams.get('token')));
   const host = cfg.hosts.find((h) => h.id === url.searchParams.get('hostId'));
-  if (!ok || !host) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
+  if (!account || !host) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
+  if (!hostVisible(account, host)) { socket.write('HTTP/1.1 404 Not Found\r\n\r\n'); return socket.destroy(); }
   if (host.locked) { socket.write('HTTP/1.1 423 Locked\r\n\r\n'); return socket.destroy(); }
   if (url.pathname === '/ws/ssh') { auditRaw(req, 'terminal_opened', host.name); wssSSH.handleUpgrade(req, socket, head, (ws) => bridgeSSH(ws, host)); }
   else if (url.pathname === '/ws/vnc') {
