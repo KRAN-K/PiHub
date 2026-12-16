@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.53
+- Fixed the cover badge not appearing (and failing silently): the Pi Hub app needs Android's "draw over other apps" permission, which the server now grants with root before showing the picture.
+
 ## v2.52
 - Fixed the cover-badge picker showing the Pi-lock picker's "No picture (normal lock)" button, which didn't apply there.
 

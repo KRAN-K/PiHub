@@ -621,7 +621,7 @@ async function lockHost(host, screenWanted, imageId) {
 // puts a picture in the corner below it, toggled on and off from a card button.
 const BADGE_DIR = '/sdcard/Android/data/app.pct.pihub/files';
 const BADGE_PUSH = `cat > "$HOME/.pihub-badge.png.tmp" && su -c "mkdir -p '${BADGE_DIR}' && cp '$HOME/.pihub-badge.png.tmp' '${BADGE_DIR}/pihub-badge.png' && chmod 644 '${BADGE_DIR}/pihub-badge.png'" && rm -f "$HOME/.pihub-badge.png.tmp" && echo pihub-up`;
-const BADGE_SHOW = `su -c "am startservice -n app.pct.pihub/.OverlayService --es action show --es path '${BADGE_DIR}/pihub-badge.png'" 2>&1; echo pihub-badge-done`;
+const BADGE_SHOW = `su -c "cmd appops set app.pct.pihub SYSTEM_ALERT_WINDOW allow; am startservice -n app.pct.pihub/.OverlayService --es action show --es path '${BADGE_DIR}/pihub-badge.png'" 2>&1; echo pihub-badge-done`;
 const BADGE_HIDE = `su -c "am startservice -n app.pct.pihub/.OverlayService --es action hide" 2>&1; echo pihub-badge-done`;
 app.post('/api/hosts/:id/overlay', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
