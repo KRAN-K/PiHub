@@ -741,7 +741,7 @@ async function refresh() {
         ...(h.authType === 'key' ? [] : [el('button', { className: 'owner-only', textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
         ...(h.os === 'android' ? [el('button', { textContent: h.badgeOn ? '🫥 Hide cover' : '🫥 Cover badge', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) })] : []),
-        ...(h.os === 'android' ? [el('button', { id: 'apl-' + h.id, className: 'applock ' + appLockClass(h), textContent: appLockText(h), title: appLockTitle(h), onclick: () => protectApp(h) })] : []),
+        ...(h.os === 'android' ? [el('button', { id: 'apl-' + h.id, className: 'applock ' + appLockClass(h), title: appLockTitle(h), onclick: () => protectApp(h) }, ...appLockKids(h))] : []),
         el('button', { className: 'owner-only', textContent: '✏️ Edit', onclick: () => editHost(h) }),
       )));
   }
@@ -1229,12 +1229,15 @@ const BADGE_TITLES = { h: '🫥 Choose the cover picture', p: 'Shown in the top-
 // as a confirmed "not protected" (red), or a dead SSH connection would wrongly look like an
 // uninstall-protection problem too.
 const appLockClass = (h) => h.appProtected === true ? 'on' : h.appProtected === false ? 'off' : 'unknown';
-const appLockText = (h) => h.appProtected === true ? '🔐 Uninstall protected' : h.appProtected === false ? '🔐 Uninstall not protected' : '🔐 Protection: unknown';
+// Two lines, not one long string: "Uninstall not protected" was running off the edge of the
+// button. "🔐 Uninstall" stays on top; the actual state is its own line underneath.
+const appLockLine2 = (h) => h.appProtected === true ? 'protected' : h.appProtected === false ? 'not protected' : 'unknown';
+const appLockKids = (h) => [el('span', { textContent: '🔐 Uninstall' }), el('br'), el('span', { textContent: appLockLine2(h) })];
 const appLockTitle = (h) => h.appProtected === undefined ? "Could not check — save this device's password and make sure SSH is answering, then this will show the real state." : 'Make the Pi Hub app harder to uninstall by accident (not a password lock)';
 function paintAppLock(h) {
   const btn = document.getElementById('apl-' + h.id); if (!btn) return;
   btn.className = 'applock ' + appLockClass(h);
-  btn.textContent = appLockText(h);
+  btn.replaceChildren(...appLockKids(h));
   btn.title = appLockTitle(h);
 }
 async function checkAppLock(h) {

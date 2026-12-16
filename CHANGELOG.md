@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.76
+- Fixed: the Protect-app button's text ("Uninstall protected" / "Uninstall not protected") was running off the edge of the button instead of wrapping. It's now two lines on purpose — "🔐 Uninstall" on top, the actual state underneath — so it always stays inside the button.
+
 ## v2.75
 - Fixed: the Protect-app button showed "Uninstall not protected" with no red color at all whenever Pi Hub couldn't actually check the device (no password saved yet, or its SSH is down) — it was defaulting to the "not protected" wording without the color, which looked broken. It now has a real third state: a neutral, dashed "🔐 Protection: unknown" when it genuinely can't check, so that case never gets confused with a confirmed "not protected."
 
