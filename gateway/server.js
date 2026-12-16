@@ -1256,19 +1256,33 @@ app.post('/api/hosts/:id/stopshare', auth, async (req, res) => {
   try { await runOnHost(host, VNC_STOP_CMD, 10000); res.json({ ok: true }); }
   catch (e) { res.json({ ok: false, note: String(e.message || e).slice(0, 100) }); }
 });
-// Register the Pi Hub app as a device administrator. Android then makes someone go to
-// Settings > Security > Device admin apps and deactivate it first, before they can uninstall the
-// app the normal way. It is a speed bump, not a password lock: anyone who finds that menu, or
+// Register (or unregister) the Pi Hub app as a device administrator. Android then makes someone
+// go to Settings > Security > Device admin apps and deactivate it first, before they can uninstall
+// the app the normal way. It is a speed bump, not a password lock: anyone who finds that menu, or
 // anyone with root, can still turn it off.
-const ADMIN_LOCK_CMD = 'su -c "dpm set-active-admin app.pct.pihub/.PiHubDeviceAdmin" 2>&1; echo pihub-admin-done';
+const ADMIN_NAME = 'app.pct.pihub/.PiHubDeviceAdmin';
+const ADMIN_LOCK_CMD = `su -c "dpm set-active-admin ${ADMIN_NAME}" 2>&1; echo pihub-admin-done`;
+const ADMIN_UNLOCK_CMD = `su -c "dpm remove-active-admin ${ADMIN_NAME}" 2>&1; echo pihub-admin-done`;
+const ADMIN_STATUS_CMD = `su -c "dumpsys device_policy" 2>&1 | grep -q "${ADMIN_NAME}" && echo pihub-admin-yes || echo pihub-admin-no`;
+app.get('/api/hosts/:id/applock', auth, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (host.os !== 'android') return res.status(400).json({ error: 'This is only for Android boxes.' });
+  if (!host.secret) return res.json({ protected: false, unknown: true });
+  try {
+    const out = await runOnHost(host, ADMIN_STATUS_CMD, 9000);
+    res.json({ protected: /pihub-admin-yes/.test(out) });
+  } catch { res.json({ protected: false, unknown: true }); } // can't reach it right now; don't guess either way
+});
 app.post('/api/hosts/:id/applock', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
   if (host.os !== 'android') return res.status(400).json({ error: 'This is only for Android boxes.' });
   if (!host.secret) return res.status(400).json({ error: "Save this device's password first (the Password button on the card)." });
+  const off = (req.body || {}).action === 'disable';
   try {
-    const out = await runOnHost(host, ADMIN_LOCK_CMD, 10000);
-    if (/Success|pihub-admin-done/.test(out) && !/Error|Exception|not found/i.test(out)) res.json({ ok: true });
+    const out = await runOnHost(host, off ? ADMIN_UNLOCK_CMD : ADMIN_LOCK_CMD, 10000);
+    if (/Success|pihub-admin-done/.test(out) && !/Error|Exception|not found/i.test(out)) { audit(req, off ? 'applock_off' : 'applock_on', host.name); res.json({ ok: true, protected: !off }); }
     else res.status(502).json({ error: 'The box refused: ' + out.replace('pihub-admin-done', '').trim().slice(0, 150) || 'unknown reason. Is the Pi Hub app installed and up to date there?' });
   } catch (e) { res.status(502).json({ error: 'Could not reach the device: ' + String(e.message || e).slice(0, 100) }); }
 });

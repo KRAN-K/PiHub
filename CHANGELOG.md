@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.73
+- The **🛡 Protect app** button on Android cards now actually shows its real state, checked live on the box: red "🛡 Uninstall not protected" or green "🛡 Uninstall protected" — it used to always say "Protect app" no matter what. Tapping it now toggles both ways (it can turn protection off again, not just on).
+
 ## v2.72
 - Cards now catch the gap between "Tailscale is connected" and "SSH is actually answering." If Tailscale says a device is online but nothing picks up on its SSH port, the card shows a warning right there — ⚠️ SSH not answering on port N — with what to do about it (open Termux and run sshd on Android, turn on OpenSSH Server on Windows, turn on SSH in raspi-config on a Pi/Linux box) instead of only surfacing as a raw "connect ECONNREFUSED" once you open a Terminal.
 - The Terminal session, and the Password/sshtest checks, now show that same plain-English reason instead of the raw connection error.

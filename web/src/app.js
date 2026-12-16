@@ -130,6 +130,7 @@ const AUDIT_LABELS = {
   terminal_opened: 'Opened a terminal', pin_set: 'Set the PIN', pin_removed: 'Removed the PIN',
   settings_changed: 'Changed settings', update_started: 'Started an update', audit_log_cleared: 'Cleared this log',
   member_added: 'Added a member', member_edited: 'Edited a member', member_deleted: 'Removed a member',
+  applock_on: 'Turned on uninstall protection', applock_off: 'Turned off uninstall protection',
 };
 $('#openAudit').addEventListener('click', async () => {
   const p = ask('Activity log', [], 'Close',
@@ -456,8 +457,8 @@ async function loadStats(hosts) {
     catch (e) { box.replaceChildren(); }
   }));
 }
-$('#refreshStats').addEventListener('click', () => { loadStats(hosts); loadStatus(); });
-setInterval(() => { if (!document.hidden && $('#home').classList.contains('active') && !$('#app').classList.contains('hidden')) { loadStats(hosts); loadStatus(); } }, 30000);
+$('#refreshStats').addEventListener('click', () => { loadStats(hosts); loadStatus(); loadAppLock(shownHosts); });
+setInterval(() => { if (!document.hidden && $('#home').classList.contains('active') && !$('#app').classList.contains('hidden')) { loadStats(hosts); loadStatus(); loadAppLock(shownHosts); } }, 30000);
 
 // ---- Pi details: auto info, drives, your own names + notes ----
 const fmtBytes = (b) => b == null ? '?' : b >= 1e12 ? (b / 1e12).toFixed(1).replace(/\.0$/, '') + ' TB' : b >= 1e9 ? Math.round(b / 1e9) + ' GB' : Math.round(b / 1e6) + ' MB';
@@ -714,7 +715,7 @@ async function refresh() {
         ...(h.authType === 'key' ? [] : [el('button', { className: 'owner-only', textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
         ...(h.os === 'android' ? [el('button', { textContent: h.badgeOn ? '🫥 Hide cover' : '🫥 Cover badge', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) })] : []),
-        ...(h.os === 'android' ? [el('button', { textContent: '🛡 Protect app', title: 'Make the Pi Hub app harder to uninstall by accident (not a password lock)', onclick: () => protectApp(h) })] : []),
+        ...(h.os === 'android' ? [el('button', { id: 'apl-' + h.id, className: 'applock ' + (h.appProtected ? 'on' : h.appProtected === false ? 'off' : ''), textContent: h.appProtected ? '🛡 Uninstall protected' : '🛡 Uninstall not protected', title: 'Make the Pi Hub app harder to uninstall by accident (not a password lock)', onclick: () => protectApp(h) })] : []),
         el('button', { className: 'owner-only', textContent: '✏️ Edit', onclick: () => editHost(h) }),
       )));
   }
@@ -736,6 +737,7 @@ async function refresh() {
   loadBadges(hosts);
   loadStats(hosts);
   loadStatus();
+  loadAppLock(shownHosts);
 }
 
 let shownHosts = [];
@@ -1192,10 +1194,29 @@ const screenResult = (s) => (s?.shown ? 'the picture is covering the screen' : s
 // ---- cover badge on an Android box, while you're using Desktop on it ----
 let lastBadgeImage = '';
 const BADGE_TITLES = { h: '🫥 Choose the cover picture', p: 'Shown in the top-right corner of the box while the badge is on. It cannot cover Android\'s own screen-sharing chip in the status bar \u2014 only Android itself draws that \u2014 but it keeps the corner from drawing the eye.', noNone: true };
+function paintAppLock(h) {
+  const btn = document.getElementById('apl-' + h.id); if (!btn) return;
+  btn.className = 'applock ' + (h.appProtected ? 'on' : h.appProtected === false ? 'off' : '');
+  btn.textContent = h.appProtected ? '🛡 Uninstall protected' : '🛡 Uninstall not protected';
+}
+async function checkAppLock(h) {
+  try { const r = await api(`/api/hosts/${h.id}/applock`); h.appProtected = r.unknown ? h.appProtected : r.protected; }
+  catch { /* leave whatever we last knew */ }
+  paintAppLock(h);
+}
+async function loadAppLock(list) {
+  for (const h of list) if (h.os === 'android' && !h.hidden) checkAppLock(h); // one at a time: each is its own SSH session
+}
 async function protectApp(h) {
-  if (!confirm(`Make the Pi Hub app on ${h.name} harder to remove?\n\nAndroid will then make whoever tries to uninstall it go to Settings > Security > Device admin apps and deactivate it first. This is a speed bump, not a password: anyone who finds that menu, or anyone with root on the box, can still turn it off.`)) return;
-  try { await api(`/api/hosts/${h.id}/applock`, { method: 'POST' }); alert('Done. Uninstalling the Pi Hub app on that box now asks to deactivate it as a device administrator first.'); }
-  catch (e) { alert(e.message); }
+  const off = h.appProtected === true;
+  const msg = off
+    ? `Let the Pi Hub app on ${h.name} be uninstalled normally again?\n\nAndroid will stop requiring Settings > Security > Device admin apps first.`
+    : `Make the Pi Hub app on ${h.name} harder to remove?\n\nAndroid will then make whoever tries to uninstall it go to Settings > Security > Device admin apps and deactivate it first. This is a speed bump, not a password: anyone who finds that menu, or anyone with root on the box, can still turn it off.`;
+  if (!confirm(msg)) return;
+  try {
+    await api(`/api/hosts/${h.id}/applock`, { method: 'POST', body: { action: off ? 'disable' : 'enable' } });
+    h.appProtected = !off; paintAppLock(h);
+  } catch (e) { alert(e.message); checkAppLock(h); }
 }
 async function toggleBadge(h) {
   if (h.badgeOn) {
