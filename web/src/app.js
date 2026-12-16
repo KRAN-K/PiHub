@@ -51,6 +51,7 @@ $('#logout').addEventListener('click', () => { sessions.forEach((s) => s.close()
 // last focused before the keyboard button was clicked.
 function buildVirtualKeyboard() {
   let shift = false;
+  let mode = 'letters'; // or 'symbols'
   let target = null;
   const kb = el('div', { className: 'vkb hidden' });
   const refocus = () => target && target.focus();
@@ -77,16 +78,36 @@ function buildVirtualKeyboard() {
   const key = (label, onClick, cls = '') => noBlur(el('button', { type: 'button', className: 'vkey ' + cls, textContent: label, onclick: onClick }));
   const letterKey = (ch) => { const b = key(ch, () => insert(shift ? ch.toUpperCase() : ch)); letterKeys.push([b, ch]); return b; };
   const row = (...keys) => el('div', { className: 'vkbrow' }, ...keys);
-  kb.append(
-    row(...[...'1234567890'].map((c) => key(c, () => insert(c)))),
+
+  const numRow = row(...[...'1234567890'].map((c) => key(c, () => insert(c))));
+
+  const lettersBlock = el('div', { className: 'vkbblock' },
     row(...[...'qwertyuiop'].map(letterKey)),
     row(...[...'asdfghjkl'].map(letterKey)),
-    row(key('⇧', () => { shift = !shift; kb.querySelector('.vkey.shift').classList.toggle('on', shift); letterKeys.forEach(([b, ch]) => { b.textContent = shift ? ch.toUpperCase() : ch; }); }, 'wide shift'),
-      ...[...'zxcvbnm'].map(letterKey),
-      key('⌫', backspace, 'wide')),
-    row(key('@', () => insert('@')), key('.', () => insert('.')), key('-', () => insert('-')), key('_', () => insert('_')),
-      key('Space', () => insert(' '), 'space'),
-      key('Done', () => { kb.classList.add('hidden'); refocus(); }, 'wide')));
+    row(key('⇧', () => {
+      shift = !shift;
+      kb.querySelector('.vkey.shift')?.classList.toggle('on', shift);
+      letterKeys.forEach(([b, ch]) => { b.textContent = shift ? ch.toUpperCase() : ch; });
+    }, 'wide shift'), ...[...'zxcvbnm'].map(letterKey)));
+
+  // A few of the punctuation marks that show up most in passwords (!@#$%^&* etc.), reached
+  // via the #+= toggle, same as a phone keyboard.
+  const symbolRows = ['!@#$%^&*()', "-_=+[]{}\\|", ";:'\",.<>/?~`"];
+  const symbolsBlock = el('div', { className: 'vkbblock hidden' },
+    ...symbolRows.map((r) => row(...[...r].map((c) => key(c, () => insert(c))))));
+
+  const modeBtn = key('#+=', () => {
+    mode = mode === 'letters' ? 'symbols' : 'letters';
+    lettersBlock.classList.toggle('hidden', mode !== 'letters');
+    symbolsBlock.classList.toggle('hidden', mode !== 'symbols');
+    modeBtn.textContent = mode === 'letters' ? '#+=' : 'ABC';
+  }, 'wide');
+
+  kb.append(
+    numRow,
+    lettersBlock,
+    symbolsBlock,
+    row(modeBtn, key('Space', () => insert(' '), 'space'), key('⌫', backspace, 'wide'), key('Done', () => { kb.classList.add('hidden'); refocus(); }, 'wide')));
   return { el: kb, show: (input) => { target = input; kb.classList.remove('hidden'); input.focus(); }, hide: () => kb.classList.add('hidden'), isShown: () => !kb.classList.contains('hidden') };
 }
 

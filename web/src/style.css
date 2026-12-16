@@ -70,6 +70,7 @@ nav{gap:6px;padding:2px 0;align-items:stretch}
 .linklike:hover{color:var(--fg)}
 
 .vkb{display:flex;flex-direction:column;gap:6px;margin-top:4px;padding:10px;background:#0c0e12;border:1px solid var(--line);border-radius:10px}
+.vkbblock{display:flex;flex-direction:column;gap:6px}
 .vkbrow{display:flex;gap:5px;justify-content:center}
 .vkey{flex:1;min-width:0;padding:10px 0;font-size:15px;text-align:center;font-weight:600}
 .vkey.wide{flex:1.6}

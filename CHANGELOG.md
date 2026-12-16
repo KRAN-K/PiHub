@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.65
+- On-screen keyboard: added a **#+=** page with special characters (`!@#$%^&*()-_=+[]{}\|;:'",.<>/?~` `), reached the same way a phone keyboard does it; moved backspace to the bottom row so it's reachable from either page.
+
 ## v2.64
 - The sign-in screen's **⌨️ Keyboard** button now works in any browser, not just the native app: it opens an on-screen keyboard built into the page itself, for when a physical keyboard is missing or not working. (In the native app it still asks Android's own keyboard first.)
 
