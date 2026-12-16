@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.84
+- Fixed the Keyboard button still doing nothing on a mouse-only Android box after v2.83's flicker fix: on some boxes Android has no software keyboard installed at all, so asking it to show one silently does nothing -- there's nothing wrong to fix there, nothing *to* show. The Keyboard button now notices within half a second when no real keyboard actually appeared (the screen didn't shrink for it) and automatically falls back to Pi Hub's own on-screen keyboard, which doesn't depend on Android having one installed. This is a web-only change -- "tap Update" picks it up, no app reinstall needed.
+
 ## v2.83
 - The ⌨️ Keyboard button now also shows up on the PIN lock screen (`Pi Hub is locked`) -- it only ever existed on the sign-in screen before.
 - Fixed the Keyboard button on a mouse-only Android box (no touchscreen, no physical keyboard): tapping it made the password field flicker without the keyboard actually appearing. The WebView was re-grabbing focus it already had, which interrupted the request. It now only grabs focus if it doesn't have it.

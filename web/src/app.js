@@ -115,10 +115,26 @@ function buildVirtualKeyboard() {
 const vkb = buildVirtualKeyboard();
 $('#vkb').replaceWith(vkb.el);
 function wireKeyboardButton(btn, input, container = input.parentElement) {
+  const showOurs = () => { container?.appendChild(vkb.el); vkb.show(input); };
   btn.onclick = () => {
-    if (window.PiHubNative?.showKeyboard) { input.focus(); window.PiHubNative.showKeyboard(); return; }
-    if (vkb.isShown()) vkb.hide();
-    else { container?.appendChild(vkb.el); vkb.show(input); }
+    if (vkb.isShown()) { vkb.hide(); return; }
+    if (window.PiHubNative?.showKeyboard) {
+      // Ask Android for its own on-screen keyboard first. Some boxes (TV/set-top boxes driven
+      // by a mouse, no touchscreen) have no software keyboard installed at all, so this call
+      // can silently do nothing. Watch whether the viewport actually shrank the way a real
+      // keyboard does; if it didn't within half a second, fall back to our own keyboard, which
+      // works regardless of what Android has installed.
+      const vv = window.visualViewport;
+      const before = vv ? vv.height : window.innerHeight;
+      input.focus();
+      window.PiHubNative.showKeyboard();
+      setTimeout(() => {
+        const after = vv ? vv.height : window.innerHeight;
+        if (before - after < 80) showOurs();
+      }, 450);
+      return;
+    }
+    showOurs();
   };
 }
 wireKeyboardButton($('#pwKeyboard'), $('#pw'));
