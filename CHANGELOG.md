@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.81
+- Fixed the "Update" button grabbing the wrong app: since v2.77 added a second APK to every release (the Fix SSH app), checking for app updates could match that one instead of the real Pi Hub update -- installing it, so "Open" afterward launched Fix SSH instead of Pi Hub. The update check now matches the main app's APK by name specifically.
+
 ## v2.80
 - Fixed **Update** failing with "Please commit your changes or stash them before you merge. Aborting": the update script's own `npm install` step was leaving `package-lock.json` locally modified, which then blocked the *next* update's `git pull`. It now discards any such local drift before pulling, since the Pi is never meant to hold real local edits.
 

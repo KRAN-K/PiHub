@@ -1638,7 +1638,8 @@ async function checkUpdates() {
     if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
     const rel = await r.json();
     const latest = rel.tag_name;
-    const apk = (rel.assets || []).find((x) => x.name.endsWith('.apk'));
+    // Match only the main app's APK -- releases also carry PiHub-FixSSH-vX.Y.apk, a separate app.
+    const apk = (rel.assets || []).find((x) => /^PiHub-v[\d.]+\.apk$/i.test(x.name));
     line(`Latest release: ${latest}`, 'dim');
     let appUpdate = false;
     const nativeVer = window.PiHubNative?.version ? window.PiHubNative.version() : null;
