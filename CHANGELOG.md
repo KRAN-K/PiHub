@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.52
+- Fixed the cover-badge picker showing the Pi-lock picker's "No picture (normal lock)" button, which didn't apply there.
+
 ## v2.51
 - **Cover badge for Android boxes.** New **🫥 Cover badge** button on an Android card shows a picture (from the same lock-screen library, or your own upload) in the top-right corner while you're working on it. Tap it again to hide it. It cannot cover Android's own screen-sharing chip in the status bar — only Android draws that, and no app can hide it — but it keeps that corner from drawing the eye. Needs the box's password saved and the Pi Hub app installed there.
 

@@ -953,7 +953,7 @@ function pickLockImage(current, manage = false, titles = null) {
       } catch (e) { status.textContent = 'Upload failed: ' + e.message; }
       file.value = '';
     };
-    const none = manage ? null : el('button', { textContent: 'No picture (normal lock)', onclick: () => done({ id: '' }) });
+    const none = manage || (titles && titles.noNone) ? null : el('button', { textContent: titles && titles.noneLabel ? titles.noneLabel : 'No picture (normal lock)', onclick: () => done({ id: '' }) });
     const cancel = el('button', { textContent: 'Cancel', onclick: () => done(null) });
     function draw() {
       tabs.replaceChildren(...PIC_TABS.map(([k, l]) => el('button', { className: 'pictab' + (k === tab ? ' on' : ''), textContent: l, onclick: () => { tab = k; draw(); } })));
@@ -977,7 +977,7 @@ const screenResult = (s) => (s?.shown ? 'the picture is on the Pi\'s screen' : s
 
 // ---- cover badge on an Android box, while you're using Desktop on it ----
 let lastBadgeImage = '';
-const BADGE_TITLES = { h: '🫥 Choose the cover picture', p: 'Shown in the top-right corner of the box while the badge is on. It cannot cover Android\'s own screen-sharing chip in the status bar \u2014 only Android itself draws that \u2014 but it keeps the corner from drawing the eye.' };
+const BADGE_TITLES = { h: '🫥 Choose the cover picture', p: 'Shown in the top-right corner of the box while the badge is on. It cannot cover Android\'s own screen-sharing chip in the status bar \u2014 only Android itself draws that \u2014 but it keeps the corner from drawing the eye.', noNone: true };
 async function toggleBadge(h) {
   if (h.badgeOn) {
     try { await api(`/api/hosts/${h.id}/overlay`, { method: 'POST', body: { on: false } }); h.badgeOn = false; refresh(); }
