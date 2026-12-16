@@ -1012,8 +1012,13 @@ app.get('/api/hosts/status', auth, async (req, res) => {
     const key = String(h.host).toLowerCase();
     const gw = isGatewayHost(h);
     const d = (gw && tail.find((x) => x.self)) || tail.find((x) => [x.ip, x.dns, x.name].some((v) => v && String(v).toLowerCase() === key));
+    const viaTailscale = d && d.online;
+    // Tailscale saying a device is online only means the tunnel is up, not that anything is
+    // actually listening on the SSH port — so when it says online, double-check the port too,
+    // the same thing that would otherwise only show up as a surprise ECONNREFUSED in Terminal.
+    const portUp = viaTailscale ? await tcpUp(h.host, h.sshPort || 22) : (d ? false : await tcpUp(h.host, h.sshPort || 22));
     out[h.id] = {
-      online: d ? !!d.online : await tcpUp(h.host, h.sshPort || 22), via: d ? 'tailscale' : 'ssh',
+      online: d ? !!d.online : portUp, portUp, via: d ? 'tailscale' : 'ssh',
       ts: d ? (d.online ? 'running' : 'offline') : 'none', lastSeen: d?.lastSeen || null, gateway: gw,
       guess: h.os === 'windows' ? null : guessType(h.name, d?.name, d?.dns),
     };
@@ -1131,6 +1136,22 @@ function runOnHost(host, cmd, ms = 12000, input) {
   });
 }
 
+// Turns a raw ssh2 error into something a person can act on, tailored to the device's OS
+// and how it logs in. Used anywhere a failed SSH attempt reaches a person: the quick
+// checks below, and the live Terminal session itself.
+function friendlySshErr(e, host) {
+  const m = String(e?.message || e);
+  const byKey = host?.authType === 'key';
+  const notListening = host?.os === 'android' ? 'Nothing is listening on the device. Open Termux and run the setup command (or just sshd if you set it up before).'
+    : host?.os === 'windows' ? 'Nothing is listening on the device. Turn on OpenSSH Server in Windows (Settings > Apps > Optional features), and make sure the "OpenSSH SSH Server" service is running.'
+    : 'Nothing is listening on the device. On the box, turn on Settings > System > Raspberry Pi settings > SSH (or run: sudo systemctl enable --now ssh).';
+  if (/ECONNREFUSED/.test(m)) return notListening;
+  if (/authentication/i.test(m)) return byKey ? 'The device refused the saved key. Pull the key again (adb pull /data/ssh/ssh_host_ed25519_key) and paste it with Edit.' : 'The device refused that username or password. Tap Edit (or 🔑 Password) on its card and save the right one.';
+  if (/Cannot parse privateKey|Unsupported key/i.test(m)) return 'That does not look like a valid private key. Paste the whole file, from -----BEGIN to -----END.';
+  if (/Timed out|ETIMEDOUT|EHOSTUNREACH/i.test(m)) return 'No answer. Is the device on, and is Tailscale connected on it?';
+  return m;
+}
+
 // Quick "can Pi Hub log in?" test used by the Android Run checks screen
 // Try a typed password once. Nothing is stored.
 app.post('/api/hosts/:id/passtest', auth, async (req, res) => {
@@ -1139,10 +1160,7 @@ app.post('/api/hosts/:id/passtest', auth, async (req, res) => {
   const b = req.body || {};
   const tmp = { ...host, authType: 'password', username: String(b.username || host.username || ''), secret: encrypt(String(b.password || '')) };
   try { await runOnHost(tmp, 'echo pihub-ok', 9000); res.json({ ok: true }); }
-  catch (e) {
-    const m = String(e.message || e);
-    res.json({ ok: false, reason: /authentication/i.test(m) ? 'The device refused that username or password.' : /ECONNREFUSED/.test(m) ? 'Nothing is listening on the device (is SSH on?).' : /Timed out/.test(m) ? 'No answer. Is the device on and connected to Tailscale?' : m });
-  }
+  catch (e) { res.json({ ok: false, reason: friendlySshErr(e, tmp) }); }
 });
 app.post('/api/hosts/:id/sshtest', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
@@ -1150,13 +1168,7 @@ app.post('/api/hosts/:id/sshtest', auth, async (req, res) => {
   const byKey = host.authType === 'key';
   if (!host.secret) return res.json({ ok: false, reason: byKey ? 'No private key saved yet. Tap Edit on its card and paste the key.' : 'No password saved yet. Tap Edit on its card and save the password you set in Termux.' });
   try { await runOnHost(host, 'echo pihub-ok', 9000); res.json({ ok: true }); }
-  catch (e) {
-    const m = String(e.message || e);
-    res.json({ ok: false, reason: /ECONNREFUSED/.test(m) ? (byKey ? 'Nothing is listening on the device. On the box, turn on Settings > System > Raspberry Pi settings > SSH.' : 'Nothing is listening on the device. Open Termux and run the setup command.')
-      : /authentication/i.test(m) ? (byKey ? 'The device refused the saved key. Pull the key again (adb pull /data/ssh/ssh_host_ed25519_key) and paste it with Edit.' : 'The saved password is wrong. Tap Edit on its card and save the password you set in Termux.')
-      : /Cannot parse privateKey|Unsupported key/i.test(m) ? 'That does not look like a valid private key. Paste the whole file, from -----BEGIN to -----END.'
-      : /Timed out/.test(m) ? 'No answer. Is the box on, and is Tailscale connected on it?' : m });
-  }
+  catch (e) { res.json({ ok: false, reason: friendlySshErr(e, host) }); }
 });
 
 const metaOf = (h) => ({ location: h.location || '', notes: h.notes || '', driveNames: h.driveNames || {}, driveNotes: h.driveNotes || {} });
@@ -1341,8 +1353,8 @@ function bridgeSSH(ws, host) {
         s.on('close', () => { status('closed'); ws.close(); conn.end(); });
       });
     });
-    conn.on('error', (e) => { status('error', { message: e.message }); ws.close(); });
-    try { conn.connect(opts); } catch (e) { status('error', { message: e.message }); ws.close(); }
+    conn.on('error', (e) => { status('error', { message: friendlySshErr(e, host) }); ws.close(); });
+    try { conn.connect(opts); } catch (e) { status('error', { message: friendlySshErr(e, host) }); ws.close(); }
   }
 
   ws.on('close', () => { try { conn.end(); } catch {} });

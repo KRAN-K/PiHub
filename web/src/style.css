@@ -205,6 +205,7 @@ header nav{min-width:118px}
 .tsline{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:baseline}
 .tsline b.on{color:#2fbf71}.tsline b.off{color:#e0546a}
 .tsline .gwtag{color:var(--dim);font-weight:600;margin-right:2px}
+.sshhint{color:#d9a441;font-size:12px}
 .htitle{gap:6px}
 .htitle .hicon{width:34px;height:34px;font-size:20px}
 .htitle .chev{width:14px;flex:none}

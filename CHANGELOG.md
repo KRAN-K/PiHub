@@ -1,6 +1,10 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.72
+- Cards now catch the gap between "Tailscale is connected" and "SSH is actually answering." If Tailscale says a device is online but nothing picks up on its SSH port, the card shows a warning right there — ⚠️ SSH not answering on port N — with what to do about it (open Termux and run sshd on Android, turn on OpenSSH Server on Windows, turn on SSH in raspi-config on a Pi/Linux box) instead of only surfacing as a raw "connect ECONNREFUSED" once you open a Terminal.
+- The Terminal session, and the Password/sshtest checks, now show that same plain-English reason instead of the raw connection error.
+
 ## v2.71
 - The **📜 Activity log** now shows who did what — the owner or a member's name — not just the device, now that members exist.
 

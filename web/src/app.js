@@ -476,6 +476,11 @@ function devParts(h, autoType, autoOs) {
   return { type, os };
 }
 const osClass = (os) => /pi os/i.test(os) ? 'pios' : /android/i.test(os) ? 'android' : /windows/i.test(os) ? 'windows' : 'linux';
+// What a card needs so SSH actually answers, once Tailscale says the device is reachable but
+// nothing picks up on the SSH port (same wording as the server's own connection-error messages).
+const sshHint = (h) => h.os === 'android' ? 'open Termux and run sshd (or the setup command)'
+  : h.os === 'windows' ? 'turn on OpenSSH Server and start its service'
+  : 'turn on SSH on the device (raspi-config, or sudo systemctl enable --now ssh)';
 function devBadgeEls(h, autoType, autoOs) {
   const { type, os } = devParts(h, autoType, autoOs);
   return [
@@ -773,11 +778,13 @@ async function loadStatus() {
       const t = s.ts === 'running' ? 'Tailscale running ✓'
         : s.ts === 'offline' ? `Tailscale off, or device off${ago ? ' · seen ' + ago : ''}`
         : 'Not on your tailnet';
+      const sshDown = s.online && s.portUp === false;
       ts.replaceChildren(
         ...(s.gateway ? [el('span', { className: 'gwtag', textContent: '🏠 Runs Pi Hub' })] : []),
         el('b', { className: s.online ? 'on' : 'off', textContent: s.online ? 'Online' : 'Offline' }),
-        ' · ' + t);
-      ts.className = 'tsline ' + (s.ts === 'running' ? 'on' : s.ts === 'offline' ? 'off' : 'warn');
+        ' · ' + t,
+        ...(sshDown ? [el('br'), el('span', { className: 'sshhint', title: sshHint(h), textContent: `⚠️ SSH not answering on port ${h.sshPort || 22} — ${sshHint(h)}` })] : []));
+      ts.className = 'tsline ' + (sshDown ? 'warn' : s.ts === 'running' ? 'on' : s.ts === 'offline' ? 'off' : 'warn');
     }
   }
 }
