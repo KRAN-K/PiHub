@@ -50,6 +50,7 @@ function audit(req, action, detail) {
       ts: new Date().toISOString(),
       ip: String(req.ip || '').replace(/^::ffff:/, ''),
       device: deviceLabel(req.headers?.['user-agent']),
+      who: req.account?.name || (action === 'login' || action === 'login_failed' ? detail : 'Owner'),
       action,
       detail: detail || '',
     };
@@ -60,9 +61,9 @@ function audit(req, action, detail) {
     }
   } catch {}
 }
-function auditRaw(req, action, detail) { // for the raw upgrade requests behind a WebSocket, which aren't Express requests
+function auditRaw(req, action, detail, account) { // for the raw upgrade requests behind a WebSocket, which aren't Express requests
   const ip = (req.headers?.['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
-  audit({ ip, headers: req.headers }, action, detail);
+  audit({ ip, headers: req.headers, account }, action, detail);
 }
 function readAudit(limit) {
   try {
@@ -1296,7 +1297,7 @@ server.on('upgrade', (req, socket, head) => {
   if (!account || !host) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
   if (!hostVisible(account, host)) { socket.write('HTTP/1.1 404 Not Found\r\n\r\n'); return socket.destroy(); }
   if (host.locked) { socket.write('HTTP/1.1 423 Locked\r\n\r\n'); return socket.destroy(); }
-  if (url.pathname === '/ws/ssh') { auditRaw(req, 'terminal_opened', host.name); wssSSH.handleUpgrade(req, socket, head, (ws) => bridgeSSH(ws, host)); }
+  if (url.pathname === '/ws/ssh') { auditRaw(req, 'terminal_opened', host.name, account); wssSSH.handleUpgrade(req, socket, head, (ws) => bridgeSSH(ws, host)); }
   else if (url.pathname === '/ws/vnc') {
     const t = vncTickets.get(url.searchParams.get('ticket'));
     vncTickets.delete(url.searchParams.get('ticket')); // single use

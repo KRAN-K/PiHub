@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.71
+- The **📜 Activity log** now shows who did what — the owner or a member's name — not just the device, now that members exist.
+
 ## v2.70
 - New: **Members.** You (the owner) can now create extra logins — a username and password — for other people, and pick exactly which host cards each one is allowed to see and use (Terminal, Files, Desktop, lock/unlock, etc.). A member can't add, edit, rename or delete hosts, manage services, change Settings, manage the PIN, upload lock pictures, view the activity log, or manage other members — those stay owner-only, and the buttons for them are hidden when a member is signed in. A hidden card simply doesn't appear for them, the same as if it didn't exist. Manage members from the new **👥 Members** button next to Settings. The login screen now has a Username field (leave it blank to sign in as the owner, same as before).
 

@@ -82,6 +82,7 @@ body.member .owner-only{display:none!important}
 .auditlist{max-height:50vh;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
 .auditrow{display:flex;flex-direction:column;gap:1px;padding:7px 8px;border-bottom:1px solid var(--line);font-size:13px}
 .auditwhen{font-weight:600}
+.auditwho{color:var(--acc);font-weight:600}
 .auditwhat{color:var(--fg)}
 .auditdim{font-size:12px}
 
