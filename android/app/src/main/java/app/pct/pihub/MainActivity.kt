@@ -72,7 +72,11 @@ class MainActivity : ComponentActivity() {
                 // assume you want the on-screen keyboard just because a text box got focus, so the
                 // Terminal's keybar has a button that asks for it directly instead.
                 @JavascriptInterface fun showKeyboard() { runOnUiThread {
-                    web.requestFocus()
+                    // requestFocus() when the WebView already has view focus makes it re-sync its
+                    // focused DOM node, which blurs and instantly refocuses the input -- visible as
+                    // a flicker -- and can swallow the showSoftInput call below. Only grab focus if
+                    // the WebView doesn't already have it.
+                    if (!web.hasFocus()) web.requestFocus()
                     val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
                     imm.showSoftInput(web, InputMethodManager.SHOW_FORCED)
                 } }

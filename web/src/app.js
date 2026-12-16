@@ -111,15 +111,17 @@ function buildVirtualKeyboard() {
   return { el: kb, show: (input) => { target = input; kb.classList.remove('hidden'); input.focus(); }, hide: () => kb.classList.add('hidden'), isShown: () => !kb.classList.contains('hidden') };
 }
 
-// ---- login screen: on-screen keyboard button and forgot-password help ----
-{
-  const vkb = buildVirtualKeyboard();
-  $('#vkb').replaceWith(vkb.el);
-  $('#pwKeyboard').onclick = () => {
-    if (window.PiHubNative?.showKeyboard) { $('#pw').focus(); window.PiHubNative.showKeyboard(); return; }
-    if (vkb.isShown()) vkb.hide(); else vkb.show($('#pw'));
+// ---- on-screen keyboard: shared between the login screen and the PIN lock screen ----
+const vkb = buildVirtualKeyboard();
+$('#vkb').replaceWith(vkb.el);
+function wireKeyboardButton(btn, input, container = input.parentElement) {
+  btn.onclick = () => {
+    if (window.PiHubNative?.showKeyboard) { input.focus(); window.PiHubNative.showKeyboard(); return; }
+    if (vkb.isShown()) vkb.hide();
+    else { container?.appendChild(vkb.el); vkb.show(input); }
   };
 }
+wireKeyboardButton($('#pwKeyboard'), $('#pw'));
 // ---- activity log: who signed in, from what device, and what they did ----
 const AUDIT_LABELS = {
   login: 'Signed in', login_failed: 'Wrong username or password',
@@ -1141,7 +1143,11 @@ function lockNow() {
     } catch (e) { err.textContent = e.message; }
   };
   pin.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-  lockScreen.replaceChildren(el('div', { className: 'lockbox' }, el('h2', { textContent: '🔒 Pi Hub is locked' }), pin, el('button', { className: 'primary', textContent: 'Unlock', onclick: go }), err));
+  const kbBtn = el('button', { type: 'button', textContent: '⌨️ Keyboard', title: 'Show a keyboard on screen' });
+  const pinRow = el('div', { className: 'lockpinrow' }, pin, kbBtn);
+  const lockBox = el('div', { className: 'lockbox' }, el('h2', { textContent: '🔒 Pi Hub is locked' }), pinRow, el('button', { className: 'primary', textContent: 'Unlock', onclick: go }), err);
+  wireKeyboardButton(kbBtn, pin, lockBox);
+  lockScreen.replaceChildren(lockBox);
   lockScreen.classList.remove('hidden');
   setTimeout(() => pin.focus(), 50);
 }
