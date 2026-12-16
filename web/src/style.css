@@ -156,7 +156,8 @@ nav{min-width:0}
 
 .chk{padding:6px 0;border-top:1px solid var(--line,#2a2f3a)}.chk.bad span{color:#ff8a8a}.chk.warn span{color:#ffcf66}
 
-.grip{margin-left:auto;cursor:grab;touch-action:none;user-select:none;color:var(--dim);font-size:22px;line-height:1;padding:4px 6px;border-radius:6px}
+.grip{margin-left:auto;cursor:grab;touch-action:manipulation;user-select:none;color:var(--dim);font-size:22px;line-height:1;padding:4px 6px;border-radius:6px}
+.grip.active{touch-action:none}
 .grip:hover{color:var(--fg,#fff);background:#ffffff14}
 .tile.dragging{opacity:.55;outline:2px dashed var(--dim)}
 

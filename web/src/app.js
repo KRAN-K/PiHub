@@ -600,29 +600,44 @@ async function loadStatus() {
 }
 
 // Drag a card by its ⠿ grip to reorder the hosts (mouse or touch); the new order is saved on the Pi.
+// On touch, a brief hold is required before the drag actually starts: a finger just passing over
+// the grip on its way to scrolling the list should scroll, not grab a card. Mouse starts dragging
+// immediately, since there's no scroll gesture to conflict with.
 function enableReorder(list) {
   const tiles = () => [...list.children].filter((t) => t.classList.contains('tile'));
   tiles().forEach((t, i) => { t.dataset.hid = shownHosts[i]?.id || ''; });
   list.querySelectorAll('.grip').forEach((grip) => {
     grip.addEventListener('pointerdown', (e) => {
       const tile = grip.closest('.tile');
-      e.preventDefault();
-      tile.classList.add('dragging');
+      const startX = e.clientX, startY = e.clientY;
+      let active = e.pointerType === 'mouse';
+      let timer = null;
       const move = (ev) => {
+        if (!active) {
+          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 8) cleanup(); // a scroll/swipe, not a hold
+          return;
+        }
+        ev.preventDefault();
         const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.tile');
         if (!under || under === tile || under.parentElement !== list) return;
         const all = tiles();
         if (all.indexOf(tile) < all.indexOf(under)) under.after(tile); else under.before(tile);
       };
+      const activate = () => { active = true; grip.classList.add('active'); tile.classList.add('dragging'); };
       const done = async () => {
+        clearTimeout(timer);
         document.removeEventListener('pointermove', move);
         document.removeEventListener('pointerup', done);
         document.removeEventListener('pointercancel', done);
+        grip.classList.remove('active');
+        if (!active) return;
         tile.classList.remove('dragging');
         const ids = tiles().map((t) => t.dataset.hid).filter(Boolean);
         hosts.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
         try { await api('/api/hosts/order', { method: 'POST', body: { ids } }); } catch (err) { alert('Could not save the order: ' + err.message); }
       };
+      const cleanup = () => { clearTimeout(timer); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', done); document.removeEventListener('pointercancel', done); grip.classList.remove('active'); };
+      if (active) e.preventDefault(); else timer = setTimeout(activate, 200);
       document.addEventListener('pointermove', move);
       document.addEventListener('pointerup', done);
       document.addEventListener('pointercancel', done);
