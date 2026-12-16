@@ -777,7 +777,7 @@ async function refresh() {
         el('button', { textContent: 'ℹ️ Details', onclick: () => showDetails(h) }),
         ...(h.authType === 'key' ? [] : [el('button', { className: 'owner-only', textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
-        ...(h.os === 'android' ? [el('button', { textContent: h.badgeOn ? '🫥 Hide cover' : '🫥 Cover badge', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) })] : []),
+        ...(h.os === 'android' ? [el('button', { className: 'applock', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) }, ...badgeKids(h))] : []),
         ...(h.os === 'android' ? [el('button', { id: 'apl-' + h.id, className: 'applock ' + appLockClass(h), title: appLockTitle(h), onclick: () => protectApp(h) }, ...appLockKids(h))] : []),
         el('button', { className: 'owner-only', textContent: '✏️ Edit', onclick: () => editHost(h) }),
       )));
@@ -1270,6 +1270,11 @@ const appLockClass = (h) => h.appProtected === true ? 'on' : h.appProtected === 
 // button. "🔐 Uninstall" stays on top; the actual state is its own line underneath.
 const appLockLine2 = (h) => h.appProtected === true ? 'protected' : h.appProtected === false ? 'not protected' : 'unknown';
 const appLockKids = (h) => [el('span', { textContent: '🔐 Uninstall' }), el('br'), el('span', { textContent: appLockLine2(h) })];
+// Same two-line fix as above: force "Cover" / "badge" (or "Hide" / "cover") onto their own
+// lines rather than relying on the button being narrow enough to wrap on its own.
+const badgeKids = (h) => h.badgeOn
+  ? [el('span', { textContent: '🫥 Hide' }), el('br'), el('span', { textContent: 'cover' })]
+  : [el('span', { textContent: '🫥 Cover' }), el('br'), el('span', { textContent: 'badge' })];
 const appLockTitle = (h) => h.appProtected === undefined ? "Could not check — save this device's password and make sure SSH is answering, then this will show the real state." : 'Make the Pi Hub app harder to uninstall by accident (not a password lock)';
 function paintAppLock(h) {
   const btn = document.getElementById('apl-' + h.id); if (!btn) return;

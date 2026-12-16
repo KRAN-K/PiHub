@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.79
+- Fixed **Cover badge** still showing as one line: the v2.78 fix only let the button's text wrap if the button turned out too narrow for it, and this button was wide enough that it never did. It now forces "Cover" / "badge" (or "Hide" / "cover") onto their own lines, the same way **Uninstall / not protected** already does, instead of waiting on CSS wrapping.
+
 ## v2.78
 - The Fix SSH home-screen shortcut script is now also shown as copy-paste text (with its own Copy button) right below the download link, in both the Add a new device dialog and the ⚠️ SSH-not-answering fix dialog — no need to download the file if you'd rather paste it straight into Termux.
 
