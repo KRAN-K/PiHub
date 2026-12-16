@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.60
+- Fixed the "Updates" result squeezing itself into an unreadable strip in the top bar (e.g. "App: v2.59 up to date ✓" showing as just "A..."). It now drops down as its own small card under the top bar instead of fighting the tabs for space in the same row.
+
 ## v2.59
 - New **⌨ Keyboard** button in the Terminal's key bar, shown in the Android app even when the input device is a mouse: Android doesn't offer its on-screen keyboard just because a text box got focus from a mouse click (only from touch), so with a mouse and no physical keyboard there was no way to type at all. Opening Terminal now also asks for it automatically.
 

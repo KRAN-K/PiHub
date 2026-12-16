@@ -198,11 +198,14 @@ header nav{min-width:118px}
 #checkUpdates.updok{color:#2fbf71}
 #checkUpdates.updnew{background:#e0546a;border-color:#e0546a;color:#fff;font-weight:700}
 body.hasupd #checkUpdates{display:none}
-header .updateinfo.topupd{margin:0;padding:0;border:0;background:none;box-shadow:none;position:static;flex:1 1 auto;min-width:0;max-width:52vw;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;overflow:hidden;white-space:nowrap}
+/* The "Updates" result doesn't fight the tabs for header space: it takes no room in the header
+   row at all, and instead drops down as its own small card, like a menu would. */
+header{position:relative}
+header .updateinfo.topupd{position:absolute;top:100%;right:8px;margin:6px 0 0;width:min(90vw,380px);flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 10px 30px rgba(0,0,0,.55);white-space:normal;overflow:visible;z-index:50}
 header .updateinfo.topupd:empty{display:none}
-header .updateinfo .uline{font-size:12px;overflow:hidden;text-overflow:ellipsis;min-width:0}
+header .updateinfo .uline{font-size:13px;width:100%}
 header .updateinfo .uline.dim{display:none}
-header .updateinfo button{padding:6px 10px;font-size:13px;flex:none}
+header .updateinfo button{padding:8px 12px;font-size:14px}
 header .updateinfo code.cmd{display:none}
 header .updateinfo.topupd button.primary{background:#e0546a;border-color:#e0546a;color:#fff;font-weight:700;padding:9px 16px;font-size:15px}
 .updateinfo:has(button.primary) .uline.new,.updateinfo:has(button.primary) .uline.ok,.updateinfo:has(button.primary) .uline.dim:first-child{display:none}
