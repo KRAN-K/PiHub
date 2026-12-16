@@ -1,6 +1,10 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.82
+- **PiHub-Setup.exe now also installs the Chrome extension**, no Chrome Web Store approval needed: it force-installs Pi Hub's extension via a Chrome policy, using a signed package built once with a fixed key (so it keeps the same identity across updates). Step 3 (adding this PC as a host) now reports failures on its own instead of skipping the rest of the installer; the extension step has its own error handling too, so one failing doesn't stop the other.
+- New `scripts/build-extension-crx.mjs`: re-signs the extension into `windows/extension.crx` + `windows/update.xml` whenever it changes, using the key saved as the `CHROME_EXT_KEY_B64` repository secret.
+
 ## v2.81
 - Fixed the "Update" button grabbing the wrong app: since v2.77 added a second APK to every release (the Fix SSH app), checking for app updates could match that one instead of the real Pi Hub update -- installing it, so "Open" afterward launched Fix SSH instead of Pi Hub. The update check now matches the main app's APK by name specifically.
 
