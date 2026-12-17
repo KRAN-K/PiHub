@@ -845,7 +845,7 @@ app.post('/api/hosts/:id/unlock', auth, async (req, res) => {
   res.json({ ok: true, screen });
 });
 // ---------- settings + host status ----------
-const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, lockdown: cfg.lockdown || [], badgeImage: cfg.settings.badgeImage || '', tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub' });
+const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, lockdown: cfg.lockdown || [], badgeImage: cfg.settings.badgeImage || '', tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub', googleKeySet: !!cfg.googleApiKey });
 app.get('/api/settings', auth, requireOwner, (_req, res) => res.json(settingsOut()));
 app.post('/api/settings', auth, requireOwner, (req, res) => {
   const b = req.body || {};
@@ -855,6 +855,12 @@ app.post('/api/settings', auth, requireOwner, (req, res) => {
     if (!k || k.toUpperCase() === 'CLEAR') delete cfg.tsAuthKey;
     else if (/^tskey-[A-Za-z0-9_-]{10,200}$/.test(k)) cfg.tsAuthKey = encrypt(k);
     else return res.status(400).json({ error: 'That does not look like a Tailscale key. It starts with tskey-' });
+  }
+  if ('googleApiKey' in b) {
+    const k = String(b.googleApiKey || '').trim();
+    if (!k || k.toUpperCase() === 'CLEAR') delete cfg.googleApiKey;
+    else if (/^AIza[0-9A-Za-z_-]{35}$/.test(k)) cfg.googleApiKey = encrypt(k);
+    else return res.status(400).json({ error: 'That does not look like a Google API key. It starts with AIza' });
   }
   if ('tsOauthId' in b || 'tsOauthSecret' in b || 'tsTag' in b) {
     const cur = cfg.tsOauth || {};
@@ -991,11 +997,35 @@ echo "@localip"; ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if 
 echo "@mac"; cat "/sys/class/net/$IFACE/address" 2>/dev/null
 echo "@wifi"
 case "$IFACE" in wlan*) iwgetid "$IFACE" -r 2>/dev/null; iwgetid "$IFACE" -a 2>/dev/null ;; esac
+echo "@wifiscan"
+nmcli -m multiline -f BSSID,SIGNAL,SSID dev wifi list --rescan yes 2>/dev/null
 echo "@geo"; curl -s --max-time 6 https://ipwho.is/ 2>/dev/null; echo
 echo "@end"`;
+// nmcli's multiline output is "FIELD:value" per line, three lines per access point (BSSID, SIGNAL,
+// SSID in that order), with any literal ":" or "\" inside a value backslash-escaped. SIGNAL is a
+// 0-100 "quality" percentage, not dBm; Google's Geolocation API wants dBm, so we approximate with
+// the standard quality->dBm conversion (100% ~= -50dBm, 0% ~= -100dBm) -- close enough to help it
+// weight the strongest nearby networks, which is all this is used for.
+function parseWifiScan(block) {
+  const unesc = (s) => s.replace(/\\(.)/g, '$1');
+  const aps = []; let cur = null;
+  for (const line of (block || '').split('\n')) {
+    const m = /^([A-Z]+):(.*)$/.exec(line.trim());
+    if (!m) continue;
+    const [, field, val] = m;
+    if (field === 'BSSID') { if (cur?.bssid) aps.push(cur); cur = { bssid: unesc(val) }; }
+    else if (cur && field === 'SIGNAL') cur.signal = Math.round(Number(val) / 2) - 100;
+    else if (cur && field === 'SSID') cur.ssid = unesc(val);
+  }
+  if (cur?.bssid) aps.push(cur);
+  return aps
+    .filter((a) => /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(a.bssid))
+    .sort((a, b) => (b.signal ?? -999) - (a.signal ?? -999));
+}
 function parseLocate(out) {
   const sec = sections(out);
   const wifi = (sec.wifi || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  const wifiAPs = parseWifiScan(sec.wifiscan);
   let geo = null;
   try { const g = JSON.parse(sec.geo || ''); if (g && g.success !== false && g.ip) geo = g; } catch {}
   return {
@@ -1006,10 +1036,32 @@ function parseLocate(out) {
     ssid: wifi[0] || null,
     publicIp: geo?.ip || null,
     lat: geo?.latitude ?? null, lon: geo?.longitude ?? null,
+    accuracyM: null, address: null, source: geo ? 'ip' : null, geoNote: null,
     city: geo?.city || null, region: geo?.region || null, country: geo?.country || null,
     isp: geo?.connection?.isp || null,
+    wifiApCount: wifiAPs.length,
+    _wifiAPs: wifiAPs,
     at: Date.now(),
   };
+}
+// Optional, much more accurate positioning: if a Google API key is saved and the device could see
+// nearby Wi-Fi networks, ask Google's Geolocation API (which matches those networks against its
+// crowdsourced Wi-Fi location database) instead of relying on the ISP's rough IP-based location,
+// then reverse-geocode the result into a real street address.
+async function googleGeolocate(apiKey, aps) {
+  const r = await fetch(`https://www.googleapis.com/geolocation/v1/geolocate?key=${encodeURIComponent(apiKey)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10000),
+    body: JSON.stringify({ considerIp: true, wifiAccessPoints: aps.slice(0, 20).map((a) => ({ macAddress: a.bssid, signalStrength: a.signal })) }),
+  });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j?.location) throw new Error(j?.error?.message || `Google Geolocation API returned ${r.status}`);
+  return { lat: j.location.lat, lng: j.location.lng, accuracy: j.accuracy ?? null };
+}
+async function googleReverseGeocode(apiKey, lat, lng) {
+  const r = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${encodeURIComponent(apiKey)}`, { signal: AbortSignal.timeout(10000) });
+  const j = await r.json().catch(() => null);
+  if (j?.status !== 'OK' || !j.results?.[0]) throw new Error(j?.error_message || j?.status || 'Google could not find an address for that location');
+  return j.results[0].formatted_address;
 }
 const locateCache = new Map(); // hostId -> {t, data}
 app.get('/api/hosts/:id/locate', auth, async (req, res) => {
@@ -1021,6 +1073,16 @@ app.get('/api/hosts/:id/locate', auth, async (req, res) => {
   if (hit && Date.now() - hit.t < 10_000) return res.json(hit.data);
   try {
     const data = parseLocate(await runOnHost(host, LOCATE_CMD, 15000));
+    const wifiAPs = data._wifiAPs; delete data._wifiAPs;
+    if (cfg.googleApiKey && wifiAPs.length) {
+      try {
+        const key = decrypt(cfg.googleApiKey);
+        const g = await googleGeolocate(key, wifiAPs);
+        data.lat = g.lat; data.lon = g.lng; data.accuracyM = g.accuracy; data.source = 'wifi';
+        try { data.address = await googleReverseGeocode(key, g.lat, g.lng); }
+        catch (e) { data.geoNote = 'Found the location, but could not look up the street address: ' + e.message; }
+      } catch (e) { data.geoNote = 'Wi-Fi based location failed, showing the rougher IP-based guess instead: ' + e.message; }
+    }
     locateCache.set(host.id, { t: Date.now(), data });
     audit(req, 'host_located', host.name);
     res.json(data);

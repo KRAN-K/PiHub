@@ -284,7 +284,7 @@ function ask(title, fields, okLabel = 'Save', message = '', cancelLabel = 'Cance
 const prefs = { fontSize: 14, keepAwake: true, lockMins: 15, ...JSON.parse(localStorage.getItem('pihub.prefs') || '{}') };
 const savePrefs = () => localStorage.setItem('pihub.prefs', JSON.stringify(prefs));
 let pinSet = false;
-let displayName = '', tsKeySet = false, tsOauthSet = false, tsTag = 'tag:pihub';
+let displayName = '', tsKeySet = false, tsOauthSet = false, tsTag = 'tag:pihub', googleKeySet = false;
 
 function greet() {
   const hr = new Date().getHours();
@@ -301,6 +301,7 @@ $('#openSettings').addEventListener('click', async () => {
     { name: 'tsOauthSecret', label: 'Tailscale OAuth client secret (starts with tskey-client-)', type: 'password' },
     { name: 'tsTag', label: 'Tag given to devices that join (must exist in your Tailscale access rules)', value: tsTag },
     { name: 'tsAuthKey', label: tsKeySet ? 'Tailscale auto-join key: SAVED. Leave blank to keep it, type CLEAR to remove it.' : 'Tailscale auto-join key (optional, starts with tskey-). Lets new devices join your Tailscale by themselves. See "Install on new device".', type: 'password' },
+    { name: 'googleApiKey', label: googleKeySet ? 'Google API key (for 📍 Locate): SAVED. Leave blank to keep it, type CLEAR to remove it.' : 'Google API key (optional, starts with AIza). Makes 📍 Locate far more accurate, with a real street address, using nearby Wi-Fi networks instead of just the IP address. Needs the "Geolocation API" and "Geocoding API" enabled on a Google Cloud project (free for this kind of use). Get one at console.cloud.google.com/apis/credentials.', type: 'password' },
   ]);
   if (!r) return;
   prefs.fontSize = Math.min(28, Math.max(9, Number(r.fontSize) || 14));
@@ -312,7 +313,8 @@ $('#openSettings').addEventListener('click', async () => {
     if (r.tsOauthId.trim().toUpperCase() === 'CLEAR') body.tsOauthId = 'CLEAR';
     else { if (r.tsOauthId.trim()) body.tsOauthId = r.tsOauthId.trim(); if (r.tsOauthSecret.trim()) body.tsOauthSecret = r.tsOauthSecret.trim(); }
     if (r.tsTag.trim() !== tsTag) body.tsTag = r.tsTag.trim();
-    const out = await api('/api/settings', { method: 'POST', body }); displayName = out.displayName; tsKeySet = !!out.tsKeySet; tsOauthSet = !!out.tsOauthSet; tsTag = out.tsTag || tsTag;
+    if (r.googleApiKey.trim()) body.googleApiKey = r.googleApiKey.trim();
+    const out = await api('/api/settings', { method: 'POST', body }); displayName = out.displayName; tsKeySet = !!out.tsKeySet; tsOauthSet = !!out.tsOauthSet; tsTag = out.tsTag || tsTag; googleKeySet = !!out.googleKeySet;
   } catch (e) { alert('Not saved: ' + e.message); }
   greet(); applyWakeLock();
   sessions.forEach((s) => s.setFontSize?.(prefs.fontSize));
@@ -709,15 +711,23 @@ async function showLocate(h) {
     kids.push(el('small', { textContent: err, style: 'color:var(--dim)' }));
   } else {
     const where = [r.city, r.region, r.country].filter(Boolean).join(', ');
+    // Lead with the best address we have: a real street address from Wi-Fi-based positioning if we
+    // got one, otherwise just the city-level guess from the IP address.
+    if (r.source === 'wifi') {
+      kids.push(el('div', { className: 'kv' }, el('span', { textContent: 'Address' }), el('b', { textContent: r.address || where || 'Unknown' })));
+      if (r.accuracyM != null) kids.push(el('small', { textContent: `Accurate to about ${r.accuracyM < 1000 ? Math.round(r.accuracyM) + ' m' : (r.accuracyM / 1000).toFixed(1) + ' km'}, from ${r.wifiApCount} nearby Wi-Fi network${r.wifiApCount === 1 ? '' : 's'}.`, style: 'color:var(--dim)' }));
+    } else if (where) {
+      kids.push(el('div', { className: 'kv' }, el('span', { textContent: 'Approximate location' }), el('b', { textContent: where })));
+    }
     kids.push(el('div', { className: 'kvs' }, ...[
       row('Hostname', r.hostname),
       row('Connection', r.connection === 'wifi' ? `Wi-Fi${r.ssid ? ' · ' + r.ssid : ''}` : r.connection === 'ethernet' ? 'Ethernet' : null),
       row('Local address', r.localIp), row('Public address', r.publicIp),
-      row('Approximate location', where || null), row('Internet provider', r.isp),
-      row('Looked up', agoMs(r.at)),
+      row('Internet provider', r.isp), row('Looked up', agoMs(r.at)),
     ].filter(Boolean)));
     if (!where && !r.publicIp) kids.push(el('small', { textContent: "Reached the device, but it couldn't be geolocated right now (no internet from the device, or ipwho.is is unreachable).", style: 'color:var(--dim)' }));
-    else kids.push(el('small', { textContent: 'City-level only — this comes from the device\'s internet address, not GPS. It will be off behind a VPN, carrier NAT or mobile hotspot.', style: 'color:var(--dim)' }));
+    else if (r.source !== 'wifi') kids.push(el('small', { textContent: "City-level only — this comes from the device's internet address, not GPS, and is often well off from the actual address. It will be worse still behind a VPN, carrier NAT or mobile hotspot. Add a Google API key in Settings for a much more accurate, address-level fix from nearby Wi-Fi networks.", style: 'color:var(--dim)' }));
+    if (r.geoNote) kids.push(el('small', { textContent: r.geoNote, style: 'color:var(--dim)' }));
     if (r.lat != null && r.lon != null) kids.push(el('div', { className: 'btns' }, el('button', { type: 'button', textContent: '🗺 Open in Maps', onclick: () => window.open(`https://www.google.com/maps?q=${r.lat},${r.lon}`, '_blank', 'noopener') })));
   }
   kids.push(el('div', { className: 'btns' }, el('button', { type: 'button', textContent: '↻ Look again', onclick: () => showLocate(h) }), el('button', { type: 'button', textContent: 'Close', onclick: () => dlg.close() })));
@@ -798,7 +808,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) appl
 let hosts = [], services = [];
 async function refresh() {
   const [hs, ss, st] = await Promise.all([api('/api/hosts'), api('/api/services'), api('/api/settings').catch(() => ({ displayName: '' }))]);
-  hosts = hs; services = ss; lockdownIds = st.lockdown || []; lastLockImage = st.lockImage || ''; lastBadgeImage = st.badgeImage || ''; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; greet();
+  hosts = hs; services = ss; lockdownIds = st.lockdown || []; lastLockImage = st.lockImage || ''; lastBadgeImage = st.badgeImage || ''; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; googleKeySet = !!st.googleKeySet; greet();
   const hl = $('#hostList'); hl.replaceChildren();
   shownHosts = hosts.filter((h) => !h.hidden);
   for (const h of shownHosts) {
