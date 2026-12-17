@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.90
+- 📍 Locate now automatically switches on a Pi's Wi-Fi radio (just the radio, not its actual network connection) before scanning, if it was off. This is the fix for v2.89's "no Wi-Fi networks found" case on any Pi that's wired over Ethernet but still has working Wi-Fi hardware -- which was most of them -- so the free automatic location fix (v2.88, or Google's if a key is set) can actually find nearby networks, including the Pi's own router, instead of giving up. The Pi keeps using Ethernet for its real connection the whole time; this just lets it listen. Locate's card says plainly when it did this.
+
 ## v2.89
 - 📍 Locate now says plainly when it found zero nearby Wi-Fi networks to work from, instead of just quietly falling back to the IP-based guess with no explanation -- this is the usual reason an address-level fix never shows up, and it's almost always because the Pi is plugged in over Ethernet with its Wi-Fi off (or has no Wi-Fi radio), not a sign anything is broken. There's no GPS on a Pi and no "location services" toggle to turn on; a saved address (under Edit) is the one fix that always works regardless.
 

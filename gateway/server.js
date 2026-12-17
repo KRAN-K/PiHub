@@ -1017,10 +1017,18 @@ echo "@localip"; ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if 
 echo "@mac"; cat "/sys/class/net/$IFACE/address" 2>/dev/null
 echo "@wifi"
 case "$IFACE" in wlan*) iwgetid "$IFACE" -r 2>/dev/null; iwgetid "$IFACE" -a 2>/dev/null ;; esac
+echo "@radio"
+RADIO_BEFORE=$(nmcli radio wifi 2>/dev/null)
+echo "$RADIO_BEFORE"
+if [ "$RADIO_BEFORE" = "disabled" ]; then nmcli radio wifi on 2>/dev/null; sleep 3; fi
 echo "@wifiscan"
 nmcli -m multiline -f BSSID,SIGNAL,SSID dev wifi list --rescan yes 2>/dev/null
 echo "@geo"; curl -s --max-time 6 https://ipwho.is/ 2>/dev/null; echo
 echo "@end"`;
+// Wi-Fi-based Locate needs the Wi-Fi radio switched on to scan, even on a Pi that gets its actual
+// network connection over Ethernet -- the radio and the active connection are independent. If the
+// radio was off, we turn it on just for the scan (kept separate from the wired connection, which
+// stays the default route) and give it a few seconds to come up before scanning.
 // nmcli's multiline output is "FIELD:value" per line, three lines per access point (BSSID, SIGNAL,
 // SSID in that order), with any literal ":" or "\" inside a value backslash-escaped. SIGNAL is a
 // 0-100 "quality" percentage, not dBm; Google's Geolocation API wants dBm, so we approximate with
@@ -1048,6 +1056,7 @@ function parseLocate(out) {
   const wifiAPs = parseWifiScan(sec.wifiscan);
   let geo = null;
   try { const g = JSON.parse(sec.geo || ''); if (g && g.success !== false && g.ip) geo = g; } catch {}
+  const wifiRadioWasOff = (sec.radio || '').trim() === 'disabled';
   return {
     hostname: sec.hostname || null,
     localIp: sec.localip || null,
@@ -1060,6 +1069,7 @@ function parseLocate(out) {
     city: geo?.city || null, region: geo?.region || null, country: geo?.country || null,
     isp: geo?.connection?.isp || null,
     wifiApCount: wifiAPs.length,
+    wifiRadioEnabled: wifiRadioWasOff,
     _wifiAPs: wifiAPs,
     at: Date.now(),
   };
@@ -1126,8 +1136,11 @@ app.get('/api/hosts/:id/locate', auth, async (req, res) => {
   const hit = locateCache.get(host.id);
   if (hit && Date.now() - hit.t < 10_000) return res.json(hit.data);
   try {
-    const data = parseLocate(await runOnHost(host, LOCATE_CMD, 15000));
+    const data = parseLocate(await runOnHost(host, LOCATE_CMD, 20000));
     const wifiAPs = data._wifiAPs; delete data._wifiAPs;
+    const radioNote = data.wifiRadioEnabled
+      ? "Turned this device's Wi-Fi radio on just now to scan for nearby networks (it keeps using Ethernet for its actual connection). "
+      : '';
     if (host.knownAddress) {
       // Free and exact: Doug typed where this Pi actually is, so trust that over any guess. Still
       // worth flagging if the device's public IP has changed since the address was last confirmed --
@@ -1144,22 +1157,22 @@ app.get('/api/hosts/:id/locate', auth, async (req, res) => {
         const key = decrypt(cfg.googleApiKey);
         const g = await googleGeolocate(key, wifiAPs);
         data.lat = g.lat; data.lon = g.lng; data.accuracyM = g.accuracy; data.source = 'wifi';
-        try { data.address = await googleReverseGeocode(key, g.lat, g.lng); }
-        catch (e) { data.geoNote = 'Found the location, but could not look up the street address: ' + e.message; }
-      } catch (e) { data.geoNote = 'Wi-Fi based location failed, showing the rougher IP-based guess instead: ' + e.message; }
+        try { data.address = await googleReverseGeocode(key, g.lat, g.lng); data.geoNote = radioNote || null; }
+        catch (e) { data.geoNote = radioNote + 'Found the location, but could not look up the street address: ' + e.message; }
+      } catch (e) { data.geoNote = radioNote + 'Wi-Fi based location failed, showing the rougher IP-based guess instead: ' + e.message; }
     } else if (wifiAPs.length) {
       // No Google key saved -- try for free instead, via the smaller public Wi-Fi database.
       try {
         const g = await mylnikovGeolocate(wifiAPs);
         data.lat = g.lat; data.lon = g.lon; data.accuracyM = g.range; data.source = 'wifi';
-        try { data.address = await reverseGeocodeFree(g.lat, g.lon); }
-        catch (e) { data.geoNote = 'Found the location, but could not look up the street address: ' + e.message; }
-      } catch (e) { data.geoNote = 'Could not get a Wi-Fi-based fix for free, showing the rougher IP-based guess instead: ' + e.message; }
+        try { data.address = await reverseGeocodeFree(g.lat, g.lon); data.geoNote = radioNote || null; }
+        catch (e) { data.geoNote = radioNote + 'Found the location, but could not look up the street address: ' + e.message; }
+      } catch (e) { data.geoNote = radioNote + 'Could not get a Wi-Fi-based fix for free, showing the rougher IP-based guess instead: ' + e.message; }
     } else {
-      // Nothing to even try: there's no GPS to "turn on" on a Pi, and no Wi-Fi scan means no Wi-Fi
-      // database (free or Google) has anything to look up -- this is almost always because the
-      // device is wired over Ethernet with Wi-Fi off, or has no Wi-Fi hardware at all.
-      data.geoNote = 'No nearby Wi-Fi networks were detected on this device, so there is nothing for an automatic address-level fix to work from -- normal for a Pi that is plugged in over Ethernet with Wi-Fi off, or one with no Wi-Fi hardware. Add the address once under Edit for an exact fix that always works.';
+      // Nothing to even try: there's no GPS to "turn on" on a Pi, and we already try switching on
+      // the Wi-Fi radio (above) before giving up -- zero networks found after that almost always
+      // means the device genuinely has no Wi-Fi hardware (or is somewhere with no networks in range).
+      data.geoNote = radioNote + 'No nearby Wi-Fi networks were detected on this device even with its Wi-Fi radio on, so there is nothing for an automatic address-level fix to work from -- normal for a device with no Wi-Fi hardware, or one with no networks in range. Add the address once under Edit for an exact fix that always works.';
     }
     locateCache.set(host.id, { t: Date.now(), data });
     audit(req, 'host_located', host.name);
