@@ -57,6 +57,11 @@ Recursive folder delete/download, multiple users, 2FA, tmux-style session persis
 On a new Raspberry Pi OS machine: `curl -fsSL https://raw.githubusercontent.com/KRAN-K/PiHub/main/install/pihub-pi.sh | bash`
 On Android (KonstaKANG build) in Termux: `curl -fsSL https://raw.githubusercontent.com/KRAN-K/PiHub/main/install/pihub-android.sh | bash`
 
+## Find My Pi
+`findmypi/` is a standalone companion system -- locate and remotely lock a Pi from an
+Android phone via a separate polling relay (not part of the gateway above). See
+`findmypi/README.md` for the relay, agent, USB installer and app.
+
 ## Support
 
 Pi Hub is free. If it is useful to you, you can [buy me a coffee](https://buymeacoffee.com/whited).

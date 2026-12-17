@@ -7,3 +7,12 @@ android/app/build/
 android/*.jks
 *.jks
 *.exe
+
+# findmypi
+findmypi/android/local.properties
+findmypi/android/.gradle/
+findmypi/android/build/
+findmypi/android/app/build/
+findmypi/server/devices.json
+__pycache__/
+*.pyc

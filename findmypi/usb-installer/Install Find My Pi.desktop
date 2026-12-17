@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Find My Pi
+Comment=Install or update the 2pctfindmypi agent on this Pi
+Icon=utilities-terminal
+Terminal=true
+Exec=bash -c "F=\"%k\"; F=\"${F#file://}\"; cd \"$(dirname \"$F\")\" && pkexec bash ./install-usb.sh; echo; read -p 'Press Enter to close...'"
+Categories=System;
