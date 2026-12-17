@@ -177,7 +177,7 @@ app.use((req, res, next) => {
 // (a member sees only the cards the owner picked for them — this makes that boundary real, not cosmetic).
 app.use((req, res, next) => {
   let id = null;
-  const m = /^\/api\/hosts\/([^/]+)\/(details|sshtest|passtest|stats|meta|view|note|lock|unlock|overlay|applock|stopshare|rename|icon)$/.exec(req.path);
+  const m = /^\/api\/hosts\/([^/]+)\/(details|sshtest|passtest|stats|meta|view|note|lock|unlock|overlay|applock|stopshare|rename|icon|locate)$/.exec(req.path);
   if (m) id = m[1];
   else if ((req.path === '/api/sftp/open' || req.path === '/api/vnc/open') && req.method === 'POST') id = (req.body || {}).hostId;
   if (!id && req.method === 'DELETE') id = (/^\/api\/hosts\/([^/]+)$/.exec(req.path) || [])[1];
@@ -650,7 +650,11 @@ app.post('/api/pin/check', auth, (req, res) => {
 // Lock a card: Pi Hub refuses Terminal, Files and Desktop for it until the PIN is entered.
 // Also asks the device to lock its own screen (best effort; needs a saved password or key).
 const SCREEN_LOCK = {
-  pi: 'loginctl lock-session 2>&1; echo pihub-lock-sent',
+  // lock-sessions (plural) locks every active session on the box, not just the one Pi Hub's own
+  // SSH exec happens to be attached to -- closer to "someone may have walked off with this Pi"
+  // than to "lock the one desktop session". It only marks existing sessions locked; it does not
+  // touch new logins, so Unlock (which needs its own fresh SSH session) is never blocked by it.
+  pi: 'loginctl lock-sessions 2>&1; echo pihub-lock-sent',
   android: 'su -c "input keyevent KEYCODE_SLEEP" 2>&1; echo pihub-lock-sent',
 };
 // ---- lock-screen pictures: built in (gateway/lockscreens) plus ones you upload ----
@@ -972,6 +976,55 @@ app.get('/api/hosts/:id/stats', auth, (req, res) => {
     stream.on('close', () => { const data = parseStats(out); statsCache.set(host.id, { t: Date.now(), data }); finish(200, data); });
   }));
   try { conn.connect(opts); } catch (e) { finish(502, { error: e.message }); }
+});
+
+// ---------- Locate: where a Pi is and how it's connected right now ----------
+// Read-only, on demand over the same SSH connection everything else here uses (no separate
+// agent or relay needed, unlike the standalone findmypi project this folds in the idea from).
+// IP geolocation is city-level and will be wrong behind a VPN or CGNAT -- same caveat as that
+// project had.
+const LOCATE_CMD = `export LC_ALL=C
+IFACE=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if ($i=="dev") print $(i+1)}' | head -1)
+echo "@hostname"; hostname
+echo "@iface"; echo "$IFACE"
+echo "@localip"; ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if ($i=="src") print $(i+1)}' | head -1
+echo "@mac"; cat "/sys/class/net/$IFACE/address" 2>/dev/null
+echo "@wifi"
+case "$IFACE" in wlan*) iwgetid "$IFACE" -r 2>/dev/null; iwgetid "$IFACE" -a 2>/dev/null ;; esac
+echo "@geo"; curl -s --max-time 6 https://ipwho.is/ 2>/dev/null; echo
+echo "@end"`;
+function parseLocate(out) {
+  const sec = sections(out);
+  const wifi = (sec.wifi || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  let geo = null;
+  try { const g = JSON.parse(sec.geo || ''); if (g && g.success !== false && g.ip) geo = g; } catch {}
+  return {
+    hostname: sec.hostname || null,
+    localIp: sec.localip || null,
+    mac: (sec.mac || '').trim() || null,
+    connection: /^wlan/.test(sec.iface || '') ? 'wifi' : (sec.iface ? 'ethernet' : null),
+    ssid: wifi[0] || null,
+    publicIp: geo?.ip || null,
+    lat: geo?.latitude ?? null, lon: geo?.longitude ?? null,
+    city: geo?.city || null, region: geo?.region || null, country: geo?.country || null,
+    isp: geo?.connection?.isp || null,
+    at: Date.now(),
+  };
+}
+const locateCache = new Map(); // hostId -> {t, data}
+app.get('/api/hosts/:id/locate', auth, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (host.os === 'android' || host.os === 'windows') return res.status(400).json({ error: 'Locate is only available on Raspberry Pi / Linux devices' });
+  if (host.authType === 'prompt' || !host.secret) return res.status(400).json({ error: 'Save the password or key on this host (Edit) to use Locate' });
+  const hit = locateCache.get(host.id);
+  if (hit && Date.now() - hit.t < 10_000) return res.json(hit.data);
+  try {
+    const data = parseLocate(await runOnHost(host, LOCATE_CMD, 15000));
+    locateCache.set(host.id, { t: Date.now(), data });
+    audit(req, 'host_located', host.name);
+    res.json(data);
+  } catch (e) { res.status(502).json({ error: 'Could not reach the device: ' + friendlySshErr(e, host) }); }
 });
 
 // ---------- find devices on your Tailscale network ----------

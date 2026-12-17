@@ -695,6 +695,35 @@ async function showDrive(h, d) {
   if (!dlg.open) dlg.showModal();
 }
 
+// ---- Locate: network + rough geolocation, looked up on demand over SSH ----
+const agoMs = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 120 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
+async function showLocate(h) {
+  const dlg = $('#dlg'), form = $('#dlgForm');
+  form.replaceChildren(el('h2', { textContent: '📍 ' + h.name }), el('small', { textContent: 'Looking…', style: 'color:var(--dim)' }));
+  if (!dlg.open) dlg.showModal();
+  let r, err;
+  try { r = await api(`/api/hosts/${h.id}/locate`); } catch (e) { err = e.message; }
+  const row = (k, v) => v ? el('div', { className: 'kv' }, el('span', { textContent: k }), el('b', { textContent: v })) : null;
+  const kids = [el('h2', { textContent: '📍 ' + h.name })];
+  if (err) {
+    kids.push(el('small', { textContent: err, style: 'color:var(--dim)' }));
+  } else {
+    const where = [r.city, r.region, r.country].filter(Boolean).join(', ');
+    kids.push(el('div', { className: 'kvs' }, ...[
+      row('Hostname', r.hostname),
+      row('Connection', r.connection === 'wifi' ? `Wi-Fi${r.ssid ? ' · ' + r.ssid : ''}` : r.connection === 'ethernet' ? 'Ethernet' : null),
+      row('Local address', r.localIp), row('Public address', r.publicIp),
+      row('Approximate location', where || null), row('Internet provider', r.isp),
+      row('Looked up', agoMs(r.at)),
+    ].filter(Boolean)));
+    if (!where && !r.publicIp) kids.push(el('small', { textContent: "Reached the device, but it couldn't be geolocated right now (no internet from the device, or ipwho.is is unreachable).", style: 'color:var(--dim)' }));
+    else kids.push(el('small', { textContent: 'City-level only — this comes from the device\'s internet address, not GPS. It will be off behind a VPN, carrier NAT or mobile hotspot.', style: 'color:var(--dim)' }));
+    if (r.lat != null && r.lon != null) kids.push(el('div', { className: 'btns' }, el('button', { type: 'button', textContent: '🗺 Open in Maps', onclick: () => window.open(`https://www.google.com/maps?q=${r.lat},${r.lon}`, '_blank', 'noopener') })));
+  }
+  kids.push(el('div', { className: 'btns' }, el('button', { type: 'button', textContent: '↻ Look again', onclick: () => showLocate(h) }), el('button', { type: 'button', textContent: 'Close', onclick: () => dlg.close() })));
+  form.replaceChildren(...kids);
+}
+
 // ---- device icons: pick a ready-made one or upload your own picture ----
 const defaultEmoji = (h) => (h.os === 'android' ? '🤖' : h.os === 'windows' ? '🪟' : '🍓');
 const ICON_SETS = [
@@ -793,6 +822,7 @@ async function refresh() {
         el('button', { textContent: '📁 Files', onclick: () => openFiles(h) }),
         el('button', { textContent: '🖥 Desktop', onclick: () => openDesktop(h) }),
         el('button', { textContent: 'ℹ️ Details', onclick: () => showDetails(h) }),
+        ...(h.os !== 'android' && h.os !== 'windows' ? [el('button', { textContent: '📍 Locate', title: 'Where this Pi is right now (network + rough geolocation)', onclick: () => showLocate(h) })] : []),
         ...(h.authType === 'key' ? [] : [el('button', { className: 'owner-only', textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
         ...(h.os === 'android' ? [el('button', { className: 'applock', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) }, ...badgeKids(h))] : []),

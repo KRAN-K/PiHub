@@ -1,6 +1,10 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.85
+- New **📍 Locate** button on Pi/Linux host cards: looks up the device's local network info (hostname, Wi-Fi/Ethernet, local address) and a rough, city-level location from its public IP (via ipwho.is), on demand over the same SSH connection everything else here already uses. No separate agent or relay to install -- this folds in the idea from the standalone `2pctfindmypi`/`findmypi` project (now archived as `findmypi/` in this repo for reference).
+- **Lock** now sends `loginctl lock-sessions` (every active session on the box) instead of `lock-session` (just the one Pi Hub's SSH happened to be attached to) -- closer to "someone may have this Pi" than to "lock the desktop". It only marks sessions already open as locked; it never blocks new logins, so Unlock (which needs its own fresh SSH session) is never affected by it. A true login-blocking "Lockdown" (`/etc/nologin`, like the standalone findmypi agent had) was considered and deliberately left out: Pi Hub opens a new SSH session for every action, so undoing a login-block that way would need a login it just blocked -- a real self-lockout risk the standalone agent didn't have, since it kept running as a session Linux had already let in.
+
 ## v2.84
 - Fixed the Keyboard button still doing nothing on a mouse-only Android box after v2.83's flicker fix: on some boxes Android has no software keyboard installed at all, so asking it to show one silently does nothing -- there's nothing wrong to fix there, nothing *to* show. The Keyboard button now notices within half a second when no real keyboard actually appeared (the screen didn't shrink for it) and automatically falls back to Pi Hub's own on-screen keyboard, which doesn't depend on Android having one installed. This is a web-only change -- "tap Update" picks it up, no app reinstall needed.
 
