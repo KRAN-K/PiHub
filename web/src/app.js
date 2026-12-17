@@ -301,7 +301,7 @@ $('#openSettings').addEventListener('click', async () => {
     { name: 'tsOauthSecret', label: 'Tailscale OAuth client secret (starts with tskey-client-)', type: 'password' },
     { name: 'tsTag', label: 'Tag given to devices that join (must exist in your Tailscale access rules)', value: tsTag },
     { name: 'tsAuthKey', label: tsKeySet ? 'Tailscale auto-join key: SAVED. Leave blank to keep it, type CLEAR to remove it.' : 'Tailscale auto-join key (optional, starts with tskey-). Lets new devices join your Tailscale by themselves. See "Install on new device".', type: 'password' },
-    { name: 'googleApiKey', label: googleKeySet ? 'Google API key (for 📍 Locate): SAVED. Leave blank to keep it, type CLEAR to remove it.' : 'Google API key (optional, starts with AIza). Makes 📍 Locate far more accurate, with a real street address, using nearby Wi-Fi networks instead of just the IP address. Needs the "Geolocation API" and "Geocoding API" enabled on a Google Cloud project (free for this kind of use). Get one at console.cloud.google.com/apis/credentials.', type: 'password' },
+    { name: 'googleApiKey', label: googleKeySet ? 'Google API key (for 📍 Locate): SAVED. Leave blank to keep it, type CLEAR to remove it.' : '📍 Locate already tries a free, no-signup Wi-Fi lookup automatically when a Pi has no saved address. This optional Google API key (starts with AIza) is only for better coverage/accuracy than that free lookup gives -- needs a Google Cloud project with billing and the "Geolocation API" + "Geocoding API" enabled.', type: 'password' },
   ]);
   if (!r) return;
   prefs.fontSize = Math.min(28, Math.max(9, Number(r.fontSize) || 14));

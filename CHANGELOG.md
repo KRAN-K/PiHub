@@ -1,6 +1,10 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.88
+- 📍 Locate now also tries a free, automatic Wi-Fi-based fix on its own, with no saved address and no Google API key needed: it checks the Pi's nearby Wi-Fi networks against a free public location database (mylnikov.org) and, when it gets a hit, reverse-geocodes it into a street address via OpenStreetMap. Used automatically whenever a host has no saved address and no Google key is set.
+- Heads up: that free database is noticeably less reliable than Google's -- it often just doesn't answer in time, which Locate treats as a miss and falls back to the old IP-based guess. It's a genuine bonus when it works, not something to count on. A saved address (v2.87) is still the one guaranteed-accurate, always-free option for a Pi that mostly stays put.
+
 ## v2.87
 - 📍 Locate now has a much simpler, completely free way to be accurate: type a Pi's actual street address into its Edit dialog once, and Locate shows exactly that from then on -- no API key, no Google account, no card on file, nothing to set up. Since these boxes mostly sit in one place, this beats guessing every time.
 - To keep this useful for its original point -- noticing if a Pi gets moved -- Pi Hub remembers the public IP address the Pi was on when you saved that address, and flags it on later Locates if that's changed ("this may have moved"), with a one-click "Still here, stop warning me" to clear it once you've checked.

@@ -1083,6 +1083,40 @@ async function googleReverseGeocode(apiKey, lat, lng) {
   if (j?.status !== 'OK' || !j.results?.[0]) throw new Error(j?.error_message || j?.status || 'Google could not find an address for that location');
   return j.results[0].formatted_address;
 }
+// Free, no-key alternative to Google's Wi-Fi positioning: Mylnikov's public, crowdsourced Wi-Fi
+// location database (MIT-licensed, no signup, no stated rate limit -- see mylnikov.org/?p=1170).
+// It only takes one BSSID per request, so each nearby network is looked up separately and the hits
+// are combined, weighting the ones Mylnikov is more confident about (a smaller "range") more
+// heavily. Coverage is far smaller than Google's, so a smaller town can easily have zero hits --
+// that's not a bug, just this database not having seen that network before.
+async function mylnikovLookup(bssid) {
+  // A BSSID this database has never seen tends to hang rather than answer quickly, so this stays
+  // short -- a real hit answers almost instantly; anything slower is treated as a miss.
+  const r = await fetch(`https://api.mylnikov.org/geolocation/wifi?v=1.1&data=open&bssid=${encodeURIComponent(bssid)}`, { signal: AbortSignal.timeout(4000) });
+  const j = await r.json().catch(() => null);
+  if (!j || j.result !== 200 || !j.data) return null;
+  const lat = Number(j.data.lat), lon = Number(j.data.lon), range = Number(j.data.range);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return { lat, lon, range: Number.isFinite(range) && range > 0 ? range : 500 };
+}
+async function mylnikovGeolocate(aps) {
+  const hits = (await Promise.all(aps.slice(0, 10).map((a) => mylnikovLookup(a.bssid).catch(() => null)))).filter(Boolean);
+  if (!hits.length) throw new Error('none of the nearby Wi-Fi networks are in the free location database (common outside larger cities)');
+  let wx = 0, wy = 0, wsum = 0;
+  for (const h of hits) { const w = 1 / Math.max(h.range, 10) ** 2; wx += h.lat * w; wy += h.lon * w; wsum += w; }
+  return { lat: wx / wsum, lon: wy / wsum, range: Math.min(...hits.map((h) => h.range)), count: hits.length };
+}
+// Free, no-key reverse geocoding (turning coordinates back into a street address) via OpenStreetMap's
+// Nominatim -- same usage policy as the forward geocodeAddress() above: identifying User-Agent, light
+// use only. This only runs once per Locate click, well within that.
+async function reverseGeocodeFree(lat, lon) {
+  const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}`, {
+    headers: { 'User-Agent': 'PiHub self-hosted gateway (https://github.com/KRAN-K/PiHub)' }, signal: AbortSignal.timeout(10000),
+  });
+  const j = await r.json().catch(() => null);
+  if (!j?.display_name) throw new Error('no address found for that location');
+  return j.display_name;
+}
 const locateCache = new Map(); // hostId -> {t, data}
 app.get('/api/hosts/:id/locate', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
@@ -1113,6 +1147,14 @@ app.get('/api/hosts/:id/locate', auth, async (req, res) => {
         try { data.address = await googleReverseGeocode(key, g.lat, g.lng); }
         catch (e) { data.geoNote = 'Found the location, but could not look up the street address: ' + e.message; }
       } catch (e) { data.geoNote = 'Wi-Fi based location failed, showing the rougher IP-based guess instead: ' + e.message; }
+    } else if (wifiAPs.length) {
+      // No Google key saved -- try for free instead, via the smaller public Wi-Fi database.
+      try {
+        const g = await mylnikovGeolocate(wifiAPs);
+        data.lat = g.lat; data.lon = g.lon; data.accuracyM = g.range; data.source = 'wifi';
+        try { data.address = await reverseGeocodeFree(g.lat, g.lon); }
+        catch (e) { data.geoNote = 'Found the location, but could not look up the street address: ' + e.message; }
+      } catch (e) { data.geoNote = 'Could not get a Wi-Fi-based fix for free, showing the rougher IP-based guess instead: ' + e.message; }
     }
     locateCache.set(host.id, { t: Date.now(), data });
     audit(req, 'host_located', host.name);
