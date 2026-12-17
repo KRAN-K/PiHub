@@ -711,9 +711,17 @@ async function showLocate(h) {
     kids.push(el('small', { textContent: err, style: 'color:var(--dim)' }));
   } else {
     const where = [r.city, r.region, r.country].filter(Boolean).join(', ');
-    // Lead with the best address we have: a real street address from Wi-Fi-based positioning if we
-    // got one, otherwise just the city-level guess from the IP address.
-    if (r.source === 'wifi') {
+    // Lead with the best address we have: one you typed in yourself (free, exact, no API needed)
+    // beats a Wi-Fi-based fix, which beats just the city-level guess from the IP address.
+    if (r.source === 'saved') {
+      kids.push(el('div', { className: 'kv' }, el('span', { textContent: 'Address' }), el('b', { textContent: r.address })));
+      if (r.addressMoved) {
+        kids.push(el('small', { textContent: '⚠️ ' + r.geoNote, style: 'color:var(--warn,#c66)' }));
+        kids.push(el('div', { className: 'btns' }, el('button', { type: 'button', textContent: '✓ Still here, stop warning me', onclick: async () => { try { await api(`/api/hosts/${h.id}/confirm-address`, { method: 'POST' }); } catch (e) { alert(e.message); } showLocate(h); } })));
+      } else {
+        kids.push(el('small', { textContent: 'Typed in on Edit — not looked up automatically, so it only changes when you change it.', style: 'color:var(--dim)' }));
+      }
+    } else if (r.source === 'wifi') {
       kids.push(el('div', { className: 'kv' }, el('span', { textContent: 'Address' }), el('b', { textContent: r.address || where || 'Unknown' })));
       if (r.accuracyM != null) kids.push(el('small', { textContent: `Accurate to about ${r.accuracyM < 1000 ? Math.round(r.accuracyM) + ' m' : (r.accuracyM / 1000).toFixed(1) + ' km'}, from ${r.wifiApCount} nearby Wi-Fi network${r.wifiApCount === 1 ? '' : 's'}.`, style: 'color:var(--dim)' }));
     } else if (where) {
@@ -725,9 +733,9 @@ async function showLocate(h) {
       row('Local address', r.localIp), row('Public address', r.publicIp),
       row('Internet provider', r.isp), row('Looked up', agoMs(r.at)),
     ].filter(Boolean)));
-    if (!where && !r.publicIp) kids.push(el('small', { textContent: "Reached the device, but it couldn't be geolocated right now (no internet from the device, or ipwho.is is unreachable).", style: 'color:var(--dim)' }));
-    else if (r.source !== 'wifi') kids.push(el('small', { textContent: "City-level only — this comes from the device's internet address, not GPS, and is often well off from the actual address. It will be worse still behind a VPN, carrier NAT or mobile hotspot. Add a Google API key in Settings for a much more accurate, address-level fix from nearby Wi-Fi networks.", style: 'color:var(--dim)' }));
-    if (r.geoNote) kids.push(el('small', { textContent: r.geoNote, style: 'color:var(--dim)' }));
+    if (!where && !r.publicIp && r.source !== 'saved') kids.push(el('small', { textContent: "Reached the device, but it couldn't be geolocated right now (no internet from the device, or ipwho.is is unreachable).", style: 'color:var(--dim)' }));
+    else if (r.source === 'ip' || !r.source) kids.push(el('small', { textContent: "City-level only — this comes from the device's internet address, not GPS, and is often well off from the actual address. It will be worse still behind a VPN, carrier NAT or mobile hotspot. For the real address, add it once under Edit on this card — free, no account needed.", style: 'color:var(--dim)' }));
+    if (r.geoNote && r.source !== 'saved') kids.push(el('small', { textContent: r.geoNote, style: 'color:var(--dim)' }));
     if (r.lat != null && r.lon != null) kids.push(el('div', { className: 'btns' }, el('button', { type: 'button', textContent: '🗺 Open in Maps', onclick: () => window.open(`https://www.google.com/maps?q=${r.lat},${r.lon}`, '_blank', 'noopener') })));
   }
   kids.push(el('div', { className: 'btns' }, el('button', { type: 'button', textContent: '↻ Look again', onclick: () => showLocate(h) }), el('button', { type: 'button', textContent: 'Close', onclick: () => dlg.close() })));
@@ -995,6 +1003,7 @@ async function editHost(h = {}) {
     { name: 'sshPort', label: 'SSH port', value: h.sshPort ?? 22, type: 'number' },
     { name: 'vncPort', label: 'VNC port', value: h.vncPort ?? 5900, type: 'number' },
     { name: 'deviceType', label: 'Device type (blank = detect automatically). Use this for an Android Pi: Pi 4 or Pi 5', value: h.deviceType || '', options: [['', 'Automatic'], ...DEVICE_TYPES.map((t) => [t, t])] },
+    ...(h.os !== 'android' && h.os !== 'windows' ? [{ name: 'knownAddress', label: 'Street address (optional) — shown on 📍 Locate exactly as typed, no API key or account needed. Leave blank to just show the automatic network-based guess.', value: h.knownAddress || '', placeholder: '123 Main St, Pocatello, ID' }] : []),
     { name: 'authType', label: 'Credentials', value: h.authType || 'prompt', options: [['prompt', 'Ask every time'], ['password', 'Save password (encrypted)'], ['key', 'Save private key (encrypted)']] },
     { name: 'secretPw', label: 'Password to save (only if "Save password"; blank keeps the saved one)', type: 'password' },
     { name: 'secretKey', label: 'Private key to save (only if "Save private key")', multiline: true },

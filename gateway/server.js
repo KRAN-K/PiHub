@@ -177,7 +177,7 @@ app.use((req, res, next) => {
 // (a member sees only the cards the owner picked for them — this makes that boundary real, not cosmetic).
 app.use((req, res, next) => {
   let id = null;
-  const m = /^\/api\/hosts\/([^/]+)\/(details|sshtest|passtest|stats|meta|view|note|lock|unlock|overlay|applock|stopshare|rename|icon|locate)$/.exec(req.path);
+  const m = /^\/api\/hosts\/([^/]+)\/(details|sshtest|passtest|stats|meta|view|note|lock|unlock|overlay|applock|stopshare|rename|icon|locate|confirm-address)$/.exec(req.path);
   if (m) id = m[1];
   else if ((req.path === '/api/sftp/open' || req.path === '/api/vnc/open') && req.method === 'POST') id = (req.body || {}).hostId;
   if (!id && req.method === 'DELETE') id = (/^\/api\/hosts\/([^/]+)$/.exec(req.path) || [])[1];
@@ -253,7 +253,19 @@ const slug = () => crypto.randomBytes(5).toString('hex');
 
 app.get('/api/hosts', auth, (req, res) => res.json(cfg.hosts.filter((h) => hostVisible(req.account, h)).map(publicHost)));
 
-app.post('/api/hosts', auth, requireOwner, (req, res) => {
+// Free, no-key, no-signup geocoding for the "street address" a host can be given directly -- no
+// Google account or billing needed, since Doug just wants to type where a Pi actually is rather
+// than have it guessed. Nominatim's usage policy just asks for an identifying User-Agent and a
+// light touch; this only runs when a host's address is added or changed, never on every Locate.
+async function geocodeAddress(q) {
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(q)}`, {
+    headers: { 'User-Agent': 'PiHub self-hosted gateway (https://github.com/KRAN-K/PiHub)' }, signal: AbortSignal.timeout(10000),
+  });
+  const j = await r.json().catch(() => null);
+  if (!Array.isArray(j) || !j[0]) throw new Error('Could not find that address on the map. Try adding the city and state.');
+  return { lat: Number(j[0].lat), lon: Number(j[0].lon) };
+}
+app.post('/api/hosts', auth, requireOwner, async (req, res) => {
   const b = req.body || {};
   const host = String(b.host || '').trim();
   if (!host || /[\s/]/.test(host)) return res.status(400).json({ error: 'Invalid host' });
@@ -269,6 +281,14 @@ app.post('/api/hosts', auth, requireOwner, (req, res) => {
   });
   if (['pi', 'android', 'windows'].includes(b.os)) rec.os = b.os;
   if ('deviceType' in b) { const t = String(b.deviceType || '').trim().slice(0, 30); if (t) rec.deviceType = t; else delete rec.deviceType; }
+  if ('knownAddress' in b) {
+    const addr = String(b.knownAddress || '').trim().slice(0, 200);
+    if (!addr) { delete rec.knownAddress; delete rec.addrLat; delete rec.addrLon; delete rec.addrConfirmedIp; }
+    else if (addr !== rec.knownAddress) {
+      try { const g = await geocodeAddress(addr); rec.knownAddress = addr; rec.addrLat = g.lat; rec.addrLon = g.lon; delete rec.addrConfirmedIp; }
+      catch (e) { return res.status(400).json({ error: e.message }); }
+    }
+  }
   if (rec.authType === 'prompt') delete rec.secret;
   else if (b.secret) rec.secret = encrypt(String(b.secret)); // blank keeps the old secret
   else if (!rec.secret) return res.status(400).json({ error: 'Enter the password or private key to save, or choose "Ask every time".' });
@@ -1074,7 +1094,18 @@ app.get('/api/hosts/:id/locate', auth, async (req, res) => {
   try {
     const data = parseLocate(await runOnHost(host, LOCATE_CMD, 15000));
     const wifiAPs = data._wifiAPs; delete data._wifiAPs;
-    if (cfg.googleApiKey && wifiAPs.length) {
+    if (host.knownAddress) {
+      // Free and exact: Doug typed where this Pi actually is, so trust that over any guess. Still
+      // worth flagging if the device's public IP has changed since the address was last confirmed --
+      // that's the one sign (short of asking Google/Mylnikov) that it might have been moved.
+      data.address = host.knownAddress; data.source = 'saved';
+      if (host.addrLat != null) { data.lat = host.addrLat; data.lon = host.addrLon; }
+      if (!host.addrConfirmedIp) { if (data.publicIp) { host.addrConfirmedIp = data.publicIp; saveConfig(cfg); } }
+      else if (data.publicIp && data.publicIp !== host.addrConfirmedIp) {
+        data.addressMoved = true;
+        data.geoNote = `This device's internet connection looks different from when "${host.knownAddress}" was last confirmed (was ${host.addrConfirmedIp}, now ${data.publicIp}) -- it may have moved.`;
+      }
+    } else if (cfg.googleApiKey && wifiAPs.length) {
       try {
         const key = decrypt(cfg.googleApiKey);
         const g = await googleGeolocate(key, wifiAPs);
@@ -1087,6 +1118,19 @@ app.get('/api/hosts/:id/locate', auth, async (req, res) => {
     audit(req, 'host_located', host.name);
     res.json(data);
   } catch (e) { res.status(502).json({ error: 'Could not reach the device: ' + friendlySshErr(e, host) }); }
+});
+// After a "may have moved" flag: Doug checked and it's fine where it is, so stop warning about this
+// network from now on. Re-baselines against the public IP from the most recent Locate.
+app.post('/api/hosts/:id/confirm-address', auth, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (!host.knownAddress) return res.status(400).json({ error: 'No saved address to confirm' });
+  const ip = locateCache.get(host.id)?.data?.publicIp;
+  if (!ip) return res.status(400).json({ error: 'Run Locate first, then confirm.' });
+  host.addrConfirmedIp = ip; saveConfig(cfg);
+  locateCache.delete(host.id);
+  audit(req, 'address_confirmed', host.name);
+  res.json({ ok: true });
 });
 
 // ---------- find devices on your Tailscale network ----------

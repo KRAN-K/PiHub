@@ -1,6 +1,11 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.87
+- 📍 Locate now has a much simpler, completely free way to be accurate: type a Pi's actual street address into its Edit dialog once, and Locate shows exactly that from then on -- no API key, no Google account, no card on file, nothing to set up. Since these boxes mostly sit in one place, this beats guessing every time.
+- To keep this useful for its original point -- noticing if a Pi gets moved -- Pi Hub remembers the public IP address the Pi was on when you saved that address, and flags it on later Locates if that's changed ("this may have moved"), with a one-click "Still here, stop warning me" to clear it once you've checked.
+- The Google API key from v2.86 is now just a fallback for Pis without a saved address -- it still works exactly the same for anyone who set one up, but nobody needs it anymore.
+
 ## v2.86
 - **📍 Locate** is now far more accurate and leads with a real street address, instead of just a city-level guess from the device's public IP: it scans for nearby Wi-Fi networks on the Pi (via `nmcli`, no connection to them needed) and, when a Google API key is saved in Settings, sends them to Google's Geolocation API -- the same technique phones and laptops use to get an accurate fix without GPS -- then reverse-geocodes the result into an address. Shows how accurate the fix is (e.g. "accurate to about 25 m"). Falls back to the previous IP-based city guess, with an explanation, whenever there's no key saved, no Wi-Fi networks are in range, or Google's API call fails for any reason -- Locate never breaks, it just won't be as precise.
 - New optional **Google API key** setting (Settings dialog), saved encrypted like the Tailscale keys already were. Needs the Geolocation API and Geocoding API enabled on a Google Cloud project; Google's free monthly credit comfortably covers personal use. Nothing changes for anyone who doesn't set one.
