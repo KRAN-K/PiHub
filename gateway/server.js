@@ -1155,6 +1155,11 @@ app.get('/api/hosts/:id/locate', auth, async (req, res) => {
         try { data.address = await reverseGeocodeFree(g.lat, g.lon); }
         catch (e) { data.geoNote = 'Found the location, but could not look up the street address: ' + e.message; }
       } catch (e) { data.geoNote = 'Could not get a Wi-Fi-based fix for free, showing the rougher IP-based guess instead: ' + e.message; }
+    } else {
+      // Nothing to even try: there's no GPS to "turn on" on a Pi, and no Wi-Fi scan means no Wi-Fi
+      // database (free or Google) has anything to look up -- this is almost always because the
+      // device is wired over Ethernet with Wi-Fi off, or has no Wi-Fi hardware at all.
+      data.geoNote = 'No nearby Wi-Fi networks were detected on this device, so there is nothing for an automatic address-level fix to work from -- normal for a Pi that is plugged in over Ethernet with Wi-Fi off, or one with no Wi-Fi hardware. Add the address once under Edit for an exact fix that always works.';
     }
     locateCache.set(host.id, { t: Date.now(), data });
     audit(req, 'host_located', host.name);
