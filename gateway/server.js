@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Client as SSHClient } from 'ssh2';
+import nodemailer from 'nodemailer';
 import { EventEmitter } from 'node:events';
 import { probe, loginVeNCrypt, handshakeBrowser, failBrowser, reader } from './vnc.js';
 
@@ -858,6 +859,7 @@ app.post('/api/hosts/:id/unlock', auth, async (req, res) => {
   if (!host) return res.status(404).json({ error: 'Unknown host' });
   if (!pinOk(String((req.body || {}).pin || ''), host)) { audit(req, 'unlock_failed', host.name); return res.status(403).json({ error: pinWait() ? `Too many wrong tries. Wait ${pinWait()} seconds.` : 'Wrong PIN code.' }); }
   delete host.locked;
+  delete host.autoLocked; delete host.autoLockedAt; // manually unlocked, so theft watch has nothing left to email about later
   let screen;
   if (host.screenLocked) { try { await runOnHost(host, host.os === 'android' ? ALOCK_HIDE : PI_HIDE, 10000); screen = 'unlocked'; delete host.screenLocked; } catch { screen = 'unreachable'; } }
   saveConfig(cfg);
@@ -865,7 +867,7 @@ app.post('/api/hosts/:id/unlock', auth, async (req, res) => {
   res.json({ ok: true, screen });
 });
 // ---------- settings + host status ----------
-const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, lockdown: cfg.lockdown || [], badgeImage: cfg.settings.badgeImage || '', tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub', googleKeySet: !!cfg.googleApiKey });
+const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, lockdown: cfg.lockdown || [], badgeImage: cfg.settings.badgeImage || '', tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub', googleKeySet: !!cfg.googleApiKey, gmailUser: cfg.gmailUser || '', gmailAppPasswordSet: !!cfg.gmailAppPassword });
 app.get('/api/settings', auth, requireOwner, (_req, res) => res.json(settingsOut()));
 app.post('/api/settings', auth, requireOwner, (req, res) => {
   const b = req.body || {};
@@ -881,6 +883,18 @@ app.post('/api/settings', auth, requireOwner, (req, res) => {
     if (!k || k.toUpperCase() === 'CLEAR') delete cfg.googleApiKey;
     else if (/^AIza[0-9A-Za-z_-]{35}$/.test(k)) cfg.googleApiKey = encrypt(k);
     else return res.status(400).json({ error: 'That does not look like a Google API key. It starts with AIza' });
+  }
+  if ('gmailUser' in b) {
+    const addr = String(b.gmailUser || '').trim();
+    if (!addr || addr.toUpperCase() === 'CLEAR') { delete cfg.gmailUser; delete cfg.gmailAppPassword; }
+    else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) cfg.gmailUser = addr;
+    else return res.status(400).json({ error: 'That does not look like an email address.' });
+  }
+  if ('gmailAppPassword' in b) {
+    const k = String(b.gmailAppPassword || '').replace(/\s+/g, '');
+    if (!k || k.toUpperCase() === 'CLEAR') delete cfg.gmailAppPassword;
+    else if (/^[A-Za-z]{16}$/.test(k)) cfg.gmailAppPassword = encrypt(k);
+    else return res.status(400).json({ error: 'A Gmail app password is 16 letters (spaces are fine, they get stripped).' });
   }
   if ('tsOauthId' in b || 'tsOauthSecret' in b || 'tsTag' in b) {
     const cur = cfg.tsOauth || {};
@@ -1218,6 +1232,53 @@ app.get('/api/tailnet', auth, async (_req, res) => {
   try { res.json({ devices: tailnetDevices(JSON.parse(await tsCmd(['status', '--json'])), cfg.hosts) }); }
   catch (e) { res.json({ devices: [], error: 'Could not read your Tailscale network from the Pi: ' + (e.message || 'is Tailscale installed and running?') }); }
 });
+
+// ---------- theft watch: lock a card down on its own if the Pi it's for has gone dark ----------
+// A Pi reported stolen can't be reached to lock it on demand, so this watches Tailscale's own
+// online/offline signal for each host and, if one's been gone for a full day straight, locks the
+// card the same way the manual Lock button does (host.locked = true -- the PIN gate on Terminal,
+// Files and Desktop in Pi Hub itself, same as /api/lockdown). It never touches SSH or anything that
+// could keep Unlock from working once the device is reachable again -- that's the one thing a true
+// device-wide lockdown can't promise, which is why this only ever uses the existing card-lock, not
+// a login block on the Pi itself. The screen-lock part of lockHost() is attempted too, but will
+// just fail quietly while the device is actually offline, same as it would for a manual Lock.
+const THEFT_WATCH_OFFLINE_MS = 24 * 60 * 60 * 1000;
+async function sendEmail(subject, text) {
+  if (!cfg.gmailUser || !cfg.gmailAppPassword) return;
+  const transporter = nodemailer.createTransport({ service: 'gmail', auth: { user: cfg.gmailUser, pass: decrypt(cfg.gmailAppPassword) } });
+  await transporter.sendMail({ from: cfg.gmailUser, to: cfg.gmailUser, subject, text });
+}
+async function theftWatchTick() {
+  if (!cfg.pin) return; // the card-lock this relies on needs a PIN set, or there's nothing to gate with
+  let tail;
+  try { tail = tailnetDevices(JSON.parse(await tsCmd(['status', '--json'])), cfg.hosts); }
+  catch { return; } // can't tell who's online this round -- skip rather than guess and risk a false lock
+  const now = Date.now();
+  let changed = false;
+  for (const h of cfg.hosts) {
+    if (h.os === 'windows' || h.theftWatch === false) continue; // Windows PCs can't be locked from here; theftWatch:false is a per-host opt-out escape hatch
+    const key = String(h.host).toLowerCase();
+    const d = (isGatewayHost(h) && tail.find((x) => x.self)) || tail.find((x) => [x.ip, x.dns, x.name].some((v) => v && String(v).toLowerCase() === key));
+    if (!d) continue; // not found on the tailnet at all -- nothing to judge "offline" against
+    if (d.online) {
+      h.lastSeenOnlineAt = now;
+      if (h.autoLocked) {
+        const hrs = h.autoLockedAt ? Math.round((now - h.autoLockedAt) / 3_600_000) : null;
+        sendEmail(`Pi Hub: "${h.name}" locked itself down and is back online`,
+          `"${h.name}" went unreachable for over 24 hours${hrs ? ` (locked itself down about ${hrs} hour${hrs === 1 ? '' : 's'} ago)` : ''}, so Pi Hub locked that card the same way the Lock button would.\n\n` +
+          `It just reconnected. It's still locked -- open Pi Hub and enter your PIN once you've confirmed it's safe to unlock.`
+        ).catch(() => {});
+        h.autoLocked = false; changed = true;
+      }
+    } else if (!h.locked && h.lastSeenOnlineAt && now - h.lastSeenOnlineAt > THEFT_WATCH_OFFLINE_MS) {
+      try { await lockHost(h, true, cfg.settings.lockImage || ''); } catch {}
+      h.autoLocked = true; h.autoLockedAt = now; changed = true;
+      audit({ ip: '', account: { name: 'Theft watch' } }, 'host_auto_locked', h.name);
+    }
+  }
+  if (changed) saveConfig(cfg);
+}
+setInterval(() => { theftWatchTick().catch(() => {}); }, 15 * 60 * 1000).unref();
 
 // ---------- who is online, and how each card is shown (hidden / collapsed) ----------
 const tcpUp = (host, port, ms = 2500) => new Promise((resolve) => {

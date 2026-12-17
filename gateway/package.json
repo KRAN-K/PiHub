@@ -1,11 +1,12 @@
 {
   "name": "pi-hub-gateway",
-  "version": "2.90.0",
+  "version": "2.91.0",
   "private": true,
   "type": "module",
   "main": "server.js",
   "dependencies": {
     "express": "^4.21.0",
+    "nodemailer": "^10.6.7",
     "ssh2": "^1.16.0",
     "ws": "^8.18.0"
   },

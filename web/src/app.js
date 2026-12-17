@@ -143,7 +143,7 @@ const AUDIT_LABELS = {
   login: 'Signed in', login_failed: 'Wrong username or password',
   password_changed: 'Changed the password', password_change_failed: 'Tried to change the password (wrong current one)',
   host_added: 'Added a host', host_edited: 'Edited a host', host_deleted: 'Deleted a host',
-  host_locked: 'Locked a card', host_unlocked: 'Unlocked a card', unlock_failed: 'Wrong PIN unlocking a card',
+  host_locked: 'Locked a card', host_auto_locked: 'A card locked itself down (offline 24h+)', host_unlocked: 'Unlocked a card', unlock_failed: 'Wrong PIN unlocking a card',
   lockdown: 'Locked down cards', sftp_opened: 'Opened Files (SFTP)', vnc_opened: 'Opened Desktop (VNC)',
   terminal_opened: 'Opened a terminal', pin_set: 'Set the PIN', pin_removed: 'Removed the PIN',
   settings_changed: 'Changed settings', update_started: 'Started an update', audit_log_cleared: 'Cleared this log',
@@ -284,7 +284,7 @@ function ask(title, fields, okLabel = 'Save', message = '', cancelLabel = 'Cance
 const prefs = { fontSize: 14, keepAwake: true, lockMins: 15, ...JSON.parse(localStorage.getItem('pihub.prefs') || '{}') };
 const savePrefs = () => localStorage.setItem('pihub.prefs', JSON.stringify(prefs));
 let pinSet = false;
-let displayName = '', tsKeySet = false, tsOauthSet = false, tsTag = 'tag:pihub', googleKeySet = false;
+let displayName = '', tsKeySet = false, tsOauthSet = false, tsTag = 'tag:pihub', googleKeySet = false, gmailUser = '', gmailAppPasswordSet = false;
 
 function greet() {
   const hr = new Date().getHours();
@@ -302,6 +302,8 @@ $('#openSettings').addEventListener('click', async () => {
     { name: 'tsTag', label: 'Tag given to devices that join (must exist in your Tailscale access rules)', value: tsTag },
     { name: 'tsAuthKey', label: tsKeySet ? 'Tailscale auto-join key: SAVED. Leave blank to keep it, type CLEAR to remove it.' : 'Tailscale auto-join key (optional, starts with tskey-). Lets new devices join your Tailscale by themselves. See "Install on new device".', type: 'password' },
     { name: 'googleApiKey', label: googleKeySet ? 'Google API key (for 📍 Locate): SAVED. Leave blank to keep it, type CLEAR to remove it.' : '📍 Locate already tries a free, no-signup Wi-Fi lookup automatically when a Pi has no saved address. This optional Google API key (starts with AIza) is only for better coverage/accuracy than that free lookup gives -- needs a Google Cloud project with billing and the "Geolocation API" + "Geocoding API" enabled.', type: 'password' },
+    { name: 'gmailUser', label: 'Gmail address for theft-watch alerts (a Pi offline 24h+ locks its card on its own; set a main PIN below too). Type CLEAR to turn this off.', value: gmailUser },
+    { name: 'gmailAppPassword', label: gmailAppPasswordSet ? 'Gmail app password: SAVED. Leave blank to keep it, type CLEAR to remove it.' : 'Gmail app password (not your normal password -- make one at myaccount.google.com/apppasswords)', type: 'password' },
   ]);
   if (!r) return;
   prefs.fontSize = Math.min(28, Math.max(9, Number(r.fontSize) || 14));
@@ -314,7 +316,9 @@ $('#openSettings').addEventListener('click', async () => {
     else { if (r.tsOauthId.trim()) body.tsOauthId = r.tsOauthId.trim(); if (r.tsOauthSecret.trim()) body.tsOauthSecret = r.tsOauthSecret.trim(); }
     if (r.tsTag.trim() !== tsTag) body.tsTag = r.tsTag.trim();
     if (r.googleApiKey.trim()) body.googleApiKey = r.googleApiKey.trim();
-    const out = await api('/api/settings', { method: 'POST', body }); displayName = out.displayName; tsKeySet = !!out.tsKeySet; tsOauthSet = !!out.tsOauthSet; tsTag = out.tsTag || tsTag; googleKeySet = !!out.googleKeySet;
+    if (r.gmailUser.trim() !== gmailUser) body.gmailUser = r.gmailUser.trim();
+    if (r.gmailAppPassword.trim()) body.gmailAppPassword = r.gmailAppPassword.trim();
+    const out = await api('/api/settings', { method: 'POST', body }); displayName = out.displayName; tsKeySet = !!out.tsKeySet; tsOauthSet = !!out.tsOauthSet; tsTag = out.tsTag || tsTag; googleKeySet = !!out.googleKeySet; gmailUser = out.gmailUser || ''; gmailAppPasswordSet = !!out.gmailAppPasswordSet;
   } catch (e) { alert('Not saved: ' + e.message); }
   greet(); applyWakeLock();
   sessions.forEach((s) => s.setFontSize?.(prefs.fontSize));
@@ -816,7 +820,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) appl
 let hosts = [], services = [];
 async function refresh() {
   const [hs, ss, st] = await Promise.all([api('/api/hosts'), api('/api/services'), api('/api/settings').catch(() => ({ displayName: '' }))]);
-  hosts = hs; services = ss; lockdownIds = st.lockdown || []; lastLockImage = st.lockImage || ''; lastBadgeImage = st.badgeImage || ''; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; googleKeySet = !!st.googleKeySet; greet();
+  hosts = hs; services = ss; lockdownIds = st.lockdown || []; lastLockImage = st.lockImage || ''; lastBadgeImage = st.badgeImage || ''; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; googleKeySet = !!st.googleKeySet; gmailUser = st.gmailUser || ''; gmailAppPasswordSet = !!st.gmailAppPasswordSet; greet();
   const hl = $('#hostList'); hl.replaceChildren();
   shownHosts = hosts.filter((h) => !h.hidden);
   for (const h of shownHosts) {
@@ -1173,7 +1177,7 @@ function paintMarks() {
     t.classList.toggle('lastused', id === last);
     let tag = t.querySelector('.marks');
     if (!tag) { tag = el('div', { className: 'marks' }); t.querySelector('.htitle').after(tag); }
-    tag.replaceChildren(...(h.locked ? [el('span', { className: 'mk lock', textContent: '🔒 Locked' })] : []), ...(here ? [el('span', { className: 'mk here', textContent: '📍 You are here' })] : []),
+    tag.replaceChildren(...(h.locked ? [el('span', { className: 'mk lock', textContent: h.autoLocked ? '🔒 Locked itself (offline 24h+)' : '🔒 Locked', title: h.autoLocked ? 'This Pi went unreachable for over a day, so Pi Hub locked this card on its own -- confirm it\'s safe before unlocking.' : '' })] : []), ...(here ? [el('span', { className: 'mk here', textContent: '📍 You are here' })] : []),
       ...(id === last ? [el('span', { className: 'mk last', textContent: '⭐ Last used' })] : []));
   }
 }
@@ -1246,7 +1250,7 @@ $('#openLock').addEventListener('click', async () => {
 });
 
 async function unlockCard(h) {
-  const r = await ask(`Unlock ${h.name}`, [{ name: 'pin', label: 'PIN code', type: 'password', autofocus: true }], 'Unlock', 'This card is locked. Type its own PIN, or the main PIN.');
+  const r = await ask(`Unlock ${h.name}`, [{ name: 'pin', label: 'PIN code', type: 'password', autofocus: true }], 'Unlock', h.autoLocked ? 'This Pi was unreachable for over a day, so Pi Hub locked this card on its own. Confirm it\'s somewhere safe before unlocking -- type its own PIN, or the main PIN.' : 'This card is locked. Type its own PIN, or the main PIN.');
   if (!r) return false;
   try { const out = await api(`/api/hosts/${h.id}/unlock`, { method: 'POST', body: { pin: r.pin } }); h.locked = false; if (out.screen === 'unlocked') h.screenLocked = false; refresh(); if (out.screen === 'unreachable') alert('Unlocked in Pi Hub, but the Pi could not be reached to take its screen lock off. Its login password still unlocks it at the Pi.'); return true; }
   catch (e) { alert(e.message); return false; }

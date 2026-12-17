@@ -1,6 +1,12 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.91
+- New: theft watch. If a Pi you've added goes unreachable for a full day straight, Pi Hub now locks that card on its own -- the same PIN gate the 🔒 Lock button sets, so Terminal, Files and Desktop stay blocked in Pi Hub until you enter the PIN, and its screen gets the lock-screen treatment too if it's actually reachable at the moment this fires. It never touches SSH itself, so even a false alarm (a power cut, a router reboot, your ISP having a bad day) can always be undone the normal way the moment the Pi is back -- nothing it does can lock Pi Hub itself out of a device.
+- Set a Gmail address and an app password in Settings (make one at myaccount.google.com/apppasswords -- it's not your real Gmail password) and Pi Hub will email you once a self-locked Pi reconnects, so you find out it came back online even if you're not watching the app. No email set up means no emails, but the auto-lock itself still works and shows right on the card either way.
+- Needs a main PIN set (🔒 PIN and lock) to do anything -- without one there's nothing for the lock to gate.
+- Honest limit: this is a software lock, same as the manual one. It stops someone from just picking the Pi up and using what's running on it, but it can't stop someone determined enough to pull the SD card and re-image it from scratch -- no software-only protection can, on a device whose storage isn't encrypted (and encrypting it would bring back the exact "no way back in remotely" risk this whole feature is built to avoid).
+
 ## v2.90
 - 📍 Locate now automatically switches on a Pi's Wi-Fi radio (just the radio, not its actual network connection) before scanning, if it was off. This is the fix for v2.89's "no Wi-Fi networks found" case on any Pi that's wired over Ethernet but still has working Wi-Fi hardware -- which was most of them -- so the free automatic location fix (v2.88, or Google's if a key is set) can actually find nearby networks, including the Pi's own router, instead of giving up. The Pi keeps using Ethernet for its real connection the whole time; this just lets it listen. Locate's card says plainly when it did this.
 
