@@ -1,6 +1,10 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.92
+- Fixed: the 💻 Terminal dropping its connection whenever a phone switches away to another app and back, which used to kill the whole remote shell -- fatal if a build was running in it. The gateway now keeps a disconnected terminal's actual SSH session alive for a few minutes (with its output held in a buffer), so reconnecting resumes exactly where you left off -- same shell, same running command, nothing missed from while you were away -- instead of opening a brand-new one. The Terminal also now reconnects on its own (immediately when the tab comes back to the foreground, with a short retry after that if needed) instead of needing a manual tap.
+- If you're still seeing drops often on Android, it's worth turning off battery optimization for Pi Hub in your phone's Settings -- some phones kill background app network activity more aggressively than stock Android, and that's outside what the app itself can control.
+
 ## v2.91
 - New: theft watch. If a Pi you've added goes unreachable for a full day straight, Pi Hub now locks that card on its own -- the same PIN gate the 🔒 Lock button sets, so Terminal, Files and Desktop stay blocked in Pi Hub until you enter the PIN, and its screen gets the lock-screen treatment too if it's actually reachable at the moment this fires. It never touches SSH itself, so even a false alarm (a power cut, a router reboot, your ISP having a bad day) can always be undone the normal way the moment the Pi is back -- nothing it does can lock Pi Hub itself out of a device.
 - Set a Gmail address and an app password in Settings (make one at myaccount.google.com/apppasswords -- it's not your real Gmail password) and Pi Hub will email you once a self-locked Pi reconnects, so you find out it came back online even if you're not watching the app. No email set up means no emails, but the auto-lock itself still works and shows right on the card either way.

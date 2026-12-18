@@ -1609,7 +1609,7 @@ server.on('upgrade', (req, socket, head) => {
   if (!account || !host) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
   if (!hostVisible(account, host)) { socket.write('HTTP/1.1 404 Not Found\r\n\r\n'); return socket.destroy(); }
   if (host.locked) { socket.write('HTTP/1.1 423 Locked\r\n\r\n'); return socket.destroy(); }
-  if (url.pathname === '/ws/ssh') { auditRaw(req, 'terminal_opened', host.name, account); wssSSH.handleUpgrade(req, socket, head, (ws) => bridgeSSH(ws, host)); }
+  if (url.pathname === '/ws/ssh') { auditRaw(req, 'terminal_opened', host.name, account); wssSSH.handleUpgrade(req, socket, head, (ws) => bridgeSSH(ws, host, url.searchParams.get('sessionId'), account)); }
   else if (url.pathname === '/ws/vnc') {
     const t = vncTickets.get(url.searchParams.get('ticket'));
     vncTickets.delete(url.searchParams.get('ticket')); // single use
@@ -1619,45 +1619,81 @@ server.on('upgrade', (req, socket, head) => {
   else { socket.write('HTTP/1.1 404 Not Found\r\n\r\n'); socket.destroy(); }
 });
 
-function bridgeSSH(ws, host) {
-  const conn = new SSHClient();
-  let stream = null;
-  const send = (s) => ws.readyState === 1 && ws.send(s);
-  const status = (type, extra = {}) => send(JSON.stringify({ type, ...extra }));
+// A phone backgrounding the app (switching to another app, even briefly) commonly drops the
+// WebSocket at the OS level well before the user asked to disconnect anything. Losing the socket
+// used to mean losing the whole remote shell with it -- fatal if a build was running in it. Now a
+// disconnect just starts a grace period: the real SSH session and shell are kept alive, with their
+// output buffered, so a reconnect with the same sessionId resumes exactly where it left off instead
+// of opening a fresh shell. Only torn down for good if nothing reattaches within the grace window.
+const sshSessions = new Map(); // sessionId -> { conn, stream, host, accountName, send, buffer, graceTimer, started }
+const SSH_GRACE_MS = 5 * 60 * 1000;
+const SSH_BUFFER_CAP = 256 * 1024; // cap on buffered output held across a disconnect, so a noisy build can't grow this unbounded
 
-  ws.on('message', (data, isBinary) => {
-    if (isBinary) { stream?.write(data); return; }
-    let m;
-    try { m = JSON.parse(data.toString()); } catch { return; }
-    if (m.type === 'resize' && stream) stream.setWindow(Number(m.rows) || 24, Number(m.cols) || 80, 0, 0);
-    else if (m.type === 'start' && !stream && !conn._started) start(m);
-  });
+function bridgeSSH(ws, host, sessionId, account) {
+  const existing = sessionId && sshSessions.get(sessionId);
+  if (existing && existing.host.id === host.id && existing.accountName === account?.name && !existing.closed) {
+    clearTimeout(existing.graceTimer);
+    existing.ws = ws;
+    existing.send = (s) => ws.readyState === 1 && ws.send(s);
+    if (existing.buffer.length) { existing.send(Buffer.concat(existing.buffer)); existing.buffer = []; }
+    existing.send(JSON.stringify({ type: 'ready', reattached: true }));
+    wireSocket(existing, sessionId);
+    return;
+  }
+
+  const conn = new SSHClient();
+  const session = { conn, stream: null, host, accountName: account?.name, ws, send: (s) => ws.readyState === 1 && ws.send(s), buffer: [], graceTimer: null, started: false, closed: false };
+  if (sessionId) sshSessions.set(sessionId, session);
+  wireSocket(session, sessionId);
 
   function start(m) {
-    conn._started = true;
+    session.started = true;
     const opts = { host: host.host, port: host.sshPort, username: m.username || host.username, readyTimeout: 15000, keepaliveInterval: 20000 };
     try {
       if (host.authType === 'prompt') {
         if (m.privateKey) opts.privateKey = m.privateKey; else opts.password = m.password;
       } else if (host.authType === 'key') opts.privateKey = decrypt(host.secret);
       else opts.password = decrypt(host.secret);
-    } catch { return status('error', { message: 'Could not decrypt saved credentials' }); }
+    } catch { return session.send(JSON.stringify({ type: 'error', message: 'Could not decrypt saved credentials' })); }
 
     conn.on('ready', () => {
       conn.shell({ term: 'xterm-256color', cols: Number(m.cols) || 80, rows: Number(m.rows) || 24 }, (err, s) => {
-        if (err) return status('error', { message: err.message });
-        stream = s;
-        status('ready');
-        s.on('data', (d) => send(d));
-        s.stderr.on('data', (d) => send(d));
-        s.on('close', () => { status('closed'); ws.close(); conn.end(); });
+        if (err) return session.send(JSON.stringify({ type: 'error', message: err.message }));
+        session.stream = s;
+        session.send(JSON.stringify({ type: 'ready' }));
+        const emit = (d) => { if (session.ws.readyState === 1) session.send(d); else bufferOutput(session, d); };
+        s.on('data', emit);
+        s.stderr.on('data', emit);
+        s.on('close', () => { session.closed = true; session.send(JSON.stringify({ type: 'closed' })); try { session.ws.close(); } catch {} conn.end(); if (sessionId) sshSessions.delete(sessionId); });
       });
     });
-    conn.on('error', (e) => { status('error', { message: friendlySshErr(e, host) }); ws.close(); });
-    try { conn.connect(opts); } catch (e) { status('error', { message: friendlySshErr(e, host) }); ws.close(); }
+    conn.on('error', (e) => { session.closed = true; session.send(JSON.stringify({ type: 'error', message: friendlySshErr(e, host) })); try { session.ws.close(); } catch {} if (sessionId) sshSessions.delete(sessionId); });
+    try { conn.connect(opts); } catch (e) { session.closed = true; session.send(JSON.stringify({ type: 'error', message: friendlySshErr(e, host) })); if (sessionId) sshSessions.delete(sessionId); }
   }
 
-  ws.on('close', () => { try { conn.end(); } catch {} });
+  session._start = start;
+}
+
+function bufferOutput(session, d) {
+  session.buffer.push(Buffer.from(d));
+  let total = session.buffer.reduce((n, b) => n + b.length, 0);
+  while (total > SSH_BUFFER_CAP && session.buffer.length > 1) total -= session.buffer.shift().length;
+}
+
+function wireSocket(session, sessionId) {
+  const ws = session.ws;
+  ws.on('message', (data, isBinary) => {
+    if (isBinary) { session.stream?.write(data); return; }
+    let m;
+    try { m = JSON.parse(data.toString()); } catch { return; }
+    if (m.type === 'resize' && session.stream) session.stream.setWindow(Number(m.rows) || 24, Number(m.cols) || 80, 0, 0);
+    else if (m.type === 'start' && !session.stream && !session.started) session._start?.(m);
+  });
+  ws.on('close', () => {
+    if (session.closed) return;
+    if (!sessionId) { try { session.conn.end(); } catch {} return; } // no session id given -- nothing to reattach to, so behave as before
+    session.graceTimer = setTimeout(() => { session.closed = true; sshSessions.delete(sessionId); try { session.conn.end(); } catch {} }, SSH_GRACE_MS);
+  });
 }
 
 async function bridgeVNC(ws, host, creds) {

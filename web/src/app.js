@@ -1450,6 +1450,8 @@ async function openTerminal(h) {
   term.loadAddon(fit); term.loadAddon(new WebLinksAddon());
 
   let ws = null;
+  const sessionId = crypto.randomUUID(); // kept for the life of this terminal tab so a dropped socket can resume the same remote shell instead of opening a fresh one
+  let retryTimer = null, retryDelay = 1000;
   const enc = new TextEncoder();
   const send = (s) => ws && ws.readyState === 1 && ws.send(enc.encode(s));
   const sendResize = () => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
@@ -1507,19 +1509,26 @@ async function openTerminal(h) {
   const ro = new ResizeObserver(() => { if (view.classList.contains('active')) fit.fit(); });
   ro.observe(holder);
 
-  // Connect (and reconnect, by tapping the badge when the link drops).
+  // Connect, and auto-reconnect when the link drops -- common on phones when the app is backgrounded
+  // even briefly (switching to another app can get the socket torn down at the OS level). The
+  // gateway keeps the actual remote shell alive for a few minutes after a drop, so reconnecting with
+  // the same sessionId resumes it -- same cwd, same running commands, same scrollback -- rather than
+  // opening a fresh one. Retries on its own with backoff, and immediately the moment the tab becomes
+  // visible again, so switching back from another app reconnects right away instead of waiting.
+  let everConnected = false;
   function connect() {
-    const sock = new WebSocket(wsUrl('/ws/ssh', { hostId: h.id }));
+    clearTimeout(retryTimer); retryTimer = null;
+    const sock = new WebSocket(wsUrl('/ws/ssh', { hostId: h.id, sessionId }));
     ws = sock;
     sock.binaryType = 'arraybuffer';
     badge.onclick = null; badge.classList.remove('tap');
     if (!badge.isConnected) view.append(badge);
-    badge.textContent = 'connecting…';
+    badge.textContent = everConnected ? '↻ reconnecting…' : 'connecting…';
     sock.onopen = () => sock.send(JSON.stringify({ type: 'start', cols: term.cols, rows: term.rows, ...creds }));
     sock.onmessage = (ev) => {
       if (typeof ev.data === 'string') {
         const m = JSON.parse(ev.data);
-        if (m.type === 'ready') { badge.textContent = 'connected'; setTimeout(() => { if (ws === sock && badge.textContent === 'connected') badge.remove(); }, 1500); term.focus(); }
+        if (m.type === 'ready') { everConnected = true; retryDelay = 1000; badge.textContent = m.reattached ? 'reconnected' : 'connected'; setTimeout(() => { if (ws === sock && !badge.textContent.startsWith('↻')) badge.remove(); }, 1500); term.focus(); }
         if (m.type === 'error') { badge.textContent = 'error'; term.write(`\r\n\x1b[31m${m.message}\x1b[0m\r\n`); }
         if (m.type === 'closed') term.write('\r\n\x1b[33m[session closed]\x1b[0m\r\n');
       } else term.write(new Uint8Array(ev.data));
@@ -1527,10 +1536,23 @@ async function openTerminal(h) {
     sock.onclose = () => {
       if (ws !== sock) return;
       if (!badge.isConnected) view.append(badge);
-      badge.textContent = '↻ Disconnected — tap to reconnect'; badge.classList.add('tap');
-      badge.onclick = () => { term.write('\r\n\x1b[33m[reconnecting…]\x1b[0m\r\n'); connect(); };
+      if (!everConnected) { // never got a live shell at all -- a retry won't fix a bad login, so don't loop silently
+        badge.textContent = '↻ Disconnected — tap to reconnect'; badge.classList.add('tap');
+        badge.onclick = () => { term.write('\r\n\x1b[33m[reconnecting…]\x1b[0m\r\n'); connect(); };
+        return;
+      }
+      badge.textContent = '↻ reconnecting…';
+      retryTimer = setTimeout(connect, retryDelay);
+      retryDelay = Math.min(retryDelay * 1.6, 15000);
     };
   }
+  // Reconnect right away when this tab (or the app) comes back to the foreground, instead of
+  // waiting out the backoff timer -- this is the exact moment switching back from another app
+  // matters most.
+  const onVisible = () => { if (document.visibilityState === 'visible' && everConnected && (!ws || ws.readyState > 1)) connect(); };
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('focus', onVisible);
+  sess.close = (orig => () => { document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('focus', onVisible); clearTimeout(retryTimer); orig(); })(sess.close);
   connect();
   return sess;
 }
