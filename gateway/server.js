@@ -854,6 +854,46 @@ app.post('/api/lockdown', auth, requireOwner, async (req, res) => {
   audit(req, 'lockdown', results.map((r) => r.name).join(', '));
   res.json({ ok: true, results });
 });
+// ---------- restart / shut down a device ----------
+// Pi/Linux needs sudo; feeds the saved login password to it the same way PI_SHOW does (read -r PW
+// then a sudo-or-sudo-n helper), so this also works out of the box with passwordless sudo and
+// with key-auth hosts (PW comes through empty, sudo -n is tried). Windows and Android have no
+// sudo concept here: Windows runs `shutdown` directly (the SSH login already has the rights to
+// do that on its own account), Android goes through `su` like the other root-level actions above.
+// Every branch ends with an explicit exit-code marker (never a bare "it ran" echo) so a rejected
+// sudo password or a missing root grant is reported as a failure instead of a false "done", and
+// every branch explicitly closes stdin so a shell waiting on a password prompt it'll never get
+// (e.g. `su` with no root access) fails fast instead of hanging until the request times out.
+const POWER_MARK = /pihub-power-sent:(\d+)/;
+const POWER_SCRIPT = (action) => `read -r PW
+sd(){ if [ -n "$PW" ]; then printf '%s\\n' "$PW" | sudo -S -p '' "$@"; else sudo -n "$@"; fi; }
+sd ${action === 'restart' ? 'reboot' : 'poweroff'} >/tmp/pihub-power.log 2>&1
+echo "pihub-power-sent:$?"`;
+app.post('/api/hosts/:id/power', auth, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  const action = req.body?.action === 'shutdown' ? 'shutdown' : req.body?.action === 'restart' ? 'restart' : null;
+  if (!action) return res.status(400).json({ error: 'Pick restart or shut down.' });
+  try {
+    let out, failNote;
+    if (host.os === 'windows') {
+      out = await runOnHost(host, `shutdown ${action === 'restart' ? '/r' : '/s'} /t 0; echo "pihub-power-sent:$LASTEXITCODE"`, 10000, '');
+      failNote = 'Windows refused the command (the saved account may not have shutdown rights).';
+    } else if (host.os === 'android') {
+      out = await runOnHost(host, `su -c "${action === 'restart' ? 'reboot' : 'reboot -p'}" >/tmp/pihub-power.log 2>&1; echo "pihub-power-sent:$?"`, 10000, '');
+      failNote = 'Could not get root on that box (su was refused), so nothing was sent.';
+    } else {
+      let pw; try { pw = host.authType === 'password' ? decrypt(host.secret) : ''; } catch { return res.status(500).json({ error: 'Could not decrypt saved credentials' }); }
+      out = await runOnHost(host, POWER_SCRIPT(action), 15000, pw + '\n');
+      failNote = 'The device rejected the sudo password, or sudo needs a password and none is saved for this card.';
+    }
+    const m = POWER_MARK.exec(out);
+    if (!m) return res.status(502).json({ error: 'The device did not confirm the command.' });
+    if (m[1] !== '0') return res.status(502).json({ error: failNote });
+    audit(req, action === 'restart' ? 'host_restarted' : 'host_shutdown', host.name);
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ error: friendlySshErr(e, host) }); }
+});
 app.post('/api/hosts/:id/unlock', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });

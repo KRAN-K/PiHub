@@ -144,6 +144,7 @@ const AUDIT_LABELS = {
   password_changed: 'Changed the password', password_change_failed: 'Tried to change the password (wrong current one)',
   host_added: 'Added a host', host_edited: 'Edited a host', host_deleted: 'Deleted a host',
   host_locked: 'Locked a card', host_auto_locked: 'A card locked itself down (offline 24h+)', host_unlocked: 'Unlocked a card', unlock_failed: 'Wrong PIN unlocking a card',
+  host_restarted: 'Restarted a device', host_shutdown: 'Shut down a device',
   lockdown: 'Locked down cards', sftp_opened: 'Opened Files (SFTP)', vnc_opened: 'Opened Desktop (VNC)',
   terminal_opened: 'Opened a terminal', pin_set: 'Set the PIN', pin_removed: 'Removed the PIN',
   settings_changed: 'Changed settings', update_started: 'Started an update', audit_log_cleared: 'Cleared this log',
@@ -845,6 +846,8 @@ async function refresh() {
         el('button', { textContent: '🖥 Desktop', onclick: () => openDesktop(h) }),
         el('button', { textContent: 'ℹ️ Details', onclick: () => showDetails(h) }),
         ...(h.os !== 'android' && h.os !== 'windows' ? [el('button', { textContent: '📍 Locate', title: 'Where this Pi is right now (network + rough geolocation)', onclick: () => showLocate(h) })] : []),
+        el('button', { textContent: '⟳ Restart', title: 'Restart this device', onclick: () => powerHost(h, 'restart') }),
+        el('button', { textContent: '⏻ Shut down', title: 'Shut this device down (needs physical power, or a smart plug, to turn it back on)', onclick: () => powerHost(h, 'shutdown') }),
         ...(h.authType === 'key' ? [] : [el('button', { className: 'owner-only', textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
         ...(h.os === 'android' ? [el('button', { className: 'applock', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) }, ...badgeKids(h))] : []),
@@ -1386,6 +1389,15 @@ async function toggleBadge(h) {
   if (!p || !p.id) return;
   lastBadgeImage = p.id;
   try { await api(`/api/hosts/${h.id}/overlay`, { method: 'POST', body: { on: true, image: p.id } }); h.badgeOn = true; refresh(); }
+  catch (e) { alert(e.message); }
+}
+
+async function powerHost(h, action) {
+  if (h.locked && !(await unlockCard(h))) return;
+  const verb = action === 'restart' ? 'Restart' : 'Shut down';
+  const warn = action === 'shutdown' ? ' You will need physical access to it (or a smart plug) to turn it back on.' : '';
+  if (!confirm(`${verb} "${h.name}" now?${warn}`)) return;
+  try { await api(`/api/hosts/${h.id}/power`, { method: 'POST', body: { action } }); }
   catch (e) { alert(e.message); }
 }
 

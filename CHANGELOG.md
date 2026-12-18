@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.93
+- Added ⟳ Restart and ⏻ Shut down buttons to every card. Works the same way the Lock button does (honors a card's PIN lock first, and asks you to confirm before acting). Raspberry Pi / Linux boxes go through sudo (using the saved login password, or passwordless sudo if that's set up and no password is saved); Windows runs its own `shutdown`; Android goes through `su`. All three report back honestly if the device actually refused the command (wrong sudo password, no root, no shutdown rights) instead of just assuming it worked.
+
 ## v2.92
 - Fixed: the 💻 Terminal dropping its connection whenever a phone switches away to another app and back, which used to kill the whole remote shell -- fatal if a build was running in it. The gateway now keeps a disconnected terminal's actual SSH session alive for a few minutes (with its output held in a buffer), so reconnecting resumes exactly where you left off -- same shell, same running command, nothing missed from while you were away -- instead of opening a brand-new one. The Terminal also now reconnects on its own (immediately when the tab comes back to the foreground, with a short retry after that if needed) instead of needing a manual tap.
 - If you're still seeing drops often on Android, it's worth turning off battery optimization for Pi Hub in your phone's Settings -- some phones kill background app network activity more aggressively than stock Android, and that's outside what the app itself can control.
