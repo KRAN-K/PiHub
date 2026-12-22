@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.94
+- The Pi OS installer's "Pi Hub" desktop shortcut now opens Pi Hub as its own app window (no browser tabs or address bar, via Chromium's `--app=` mode, with a Firefox fallback) instead of a plain browser tab, and gives it a proper icon instead of a generic one. Pi Hub already ships as an installable app (manifest + service worker); this just makes the auto-created shortcut use that instead of a bookmark. Re-run the installer on an already-set-up Pi to upgrade its shortcut too.
+
 ## v2.93
 - Added ⟳ Restart and ⏻ Shut down buttons to every card. Works the same way the Lock button does (honors a card's PIN lock first, and asks you to confirm before acting). Raspberry Pi / Linux boxes go through sudo (using the saved login password, or passwordless sudo if that's set up and no password is saved); Windows runs its own `shutdown`; Android goes through `su`. All three report back honestly if the device actually refused the command (wrong sudo password, no root, no shutdown rights) instead of just assuming it worked.
 

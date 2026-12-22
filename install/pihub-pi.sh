@@ -41,17 +41,30 @@ fi
 
 say "4/5 Pi Hub shortcut"
 APPS="$HOME/.local/share/applications"; mkdir -p "$APPS"
-BROWSER="$(command -v chromium-browser || command -v chromium || command -v firefox || echo xdg-open)"
+# Pi Hub is an installable app (manifest + service worker), so launch it in its own
+# app window (no tabs, no address bar) instead of a plain browser tab, on whichever
+# Chromium-based browser is available; Firefox has no stable app-mode flag, so it
+# at least gets its own window instead of reusing an existing one.
+if command -v chromium-browser >/dev/null 2>&1; then EXEC="chromium-browser --app=$HUB/"
+elif command -v chromium >/dev/null 2>&1; then EXEC="chromium --app=$HUB/"
+elif command -v firefox >/dev/null 2>&1; then EXEC="firefox --new-window $HUB/"
+else EXEC="xdg-open $HUB/"
+fi
+ICONDIR="$HOME/.local/share/icons/hicolor/scalable/apps"; mkdir -p "$ICONDIR"
+ICON_LINE=""
+if curl -fsSL -o "$ICONDIR/pihub.svg" "$HUB/icon.svg" 2>/dev/null; then ICON_LINE="Icon=$ICONDIR/pihub.svg"; fi
 cat > "$APPS/pihub.desktop" <<DESK
 [Desktop Entry]
 Type=Application
 Name=Pi Hub
 Comment=Open Pi Hub
-Exec=$BROWSER $HUB/
+Exec=$EXEC
+$ICON_LINE
 Terminal=false
 Categories=Network;
 DESK
 [ -d "$HOME/Desktop" ] && cp "$APPS/pihub.desktop" "$HOME/Desktop/" && chmod +x "$HOME/Desktop/pihub.desktop" 2>/dev/null || true
+command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 
 say "5/5 Adding this Pi to Pi Hub"
 NAME="$(hostname)"
