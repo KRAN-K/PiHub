@@ -978,26 +978,68 @@ async function moveHost(h, dir) {
 // the grip on its way to scrolling the list should scroll, not grab a card. Mouse starts dragging
 // immediately, since there's no scroll gesture to conflict with.
 function enableReorder(list) {
-  const tiles = () => [...list.children].filter((t) => t.classList.contains('tile'));
+  const tiles = () => [...list.children].filter((t) => t.classList.contains('tile') && !t.classList.contains('placeholder'));
   tiles().forEach((t, i) => { t.dataset.hid = shownHosts[i]?.id || ''; });
+
+  // FLIP (First-Last-Invert-Play): snapshot every tile's position, let `mutate` reorder the
+  // DOM, then for every tile that moved, jump it back to where it was (via transform) and
+  // transition to its new spot -- so the whole row glides into place instead of jump-cutting.
+  const flip = (mutate) => {
+    const before = new Map(tiles().map((t) => [t, t.getBoundingClientRect()]));
+    mutate();
+    for (const t of tiles()) {
+      const b = before.get(t);
+      if (!b) continue;
+      const a = t.getBoundingClientRect();
+      const dx = b.left - a.left, dy = b.top - a.top;
+      if (!dx && !dy) continue;
+      t.style.transition = 'none';
+      t.style.transform = `translate(${dx}px,${dy}px)`;
+      requestAnimationFrame(() => { t.style.transition = 'transform .16s ease'; t.style.transform = ''; });
+    }
+  };
+
   list.querySelectorAll('.grip').forEach((grip) => {
     grip.addEventListener('pointerdown', (e) => {
       const tile = grip.closest('.tile');
       const startX = e.clientX, startY = e.clientY;
       let active = e.pointerType === 'mouse';
       let timer = null;
+      let placeholder = null;
+      let offsetX = 0, offsetY = 0;
+
+      // Lift the card out of the grid's own flow and have it follow the pointer directly
+      // (position: fixed, updated every move), leaving a dashed placeholder in its place so
+      // the rest of the grid keeps its layout -- this is what makes dragging feel "live"
+      // instead of the card teleporting between slots.
+      const lift = () => {
+        const r = tile.getBoundingClientRect();
+        offsetX = startX - r.left; offsetY = startY - r.top;
+        placeholder = document.createElement('div');
+        placeholder.className = 'tile placeholder';
+        placeholder.style.height = r.height + 'px';
+        tile.before(placeholder);
+        Object.assign(tile.style, { position: 'fixed', zIndex: '50', width: r.width + 'px', left: r.left + 'px', top: r.top + 'px', pointerEvents: 'none' });
+        tile.classList.add('dragging');
+        grip.classList.add('active');
+      };
+
       const move = (ev) => {
         if (!active) {
           if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 8) cleanup(); // a scroll/swipe, not a hold
           return;
         }
         ev.preventDefault();
+        tile.style.left = (ev.clientX - offsetX) + 'px';
+        tile.style.top = (ev.clientY - offsetY) + 'px';
         const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.tile');
-        if (!under || under === tile || under.parentElement !== list) return;
-        const all = tiles();
-        if (all.indexOf(tile) < all.indexOf(under)) under.after(tile); else under.before(tile);
+        if (!under || under === tile || under === placeholder || under.parentElement !== list) return;
+        flip(() => {
+          const all = [...list.children];
+          if (all.indexOf(placeholder) < all.indexOf(under)) under.after(placeholder); else under.before(placeholder);
+        });
       };
-      const activate = () => { active = true; grip.classList.add('active'); tile.classList.add('dragging'); };
+      const activate = () => { active = true; lift(); };
       const done = async () => {
         clearTimeout(timer);
         document.removeEventListener('pointermove', move);
@@ -1006,12 +1048,14 @@ function enableReorder(list) {
         grip.classList.remove('active');
         if (!active) return;
         tile.classList.remove('dragging');
+        Object.assign(tile.style, { position: '', zIndex: '', width: '', left: '', top: '', pointerEvents: '' });
+        if (placeholder) placeholder.replaceWith(tile);
         const ids = tiles().map((t) => t.dataset.hid).filter(Boolean);
         hosts.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
         try { await api('/api/hosts/order', { method: 'POST', body: { ids } }); } catch (err) { alert('Could not save the order: ' + err.message); }
       };
       const cleanup = () => { clearTimeout(timer); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', done); document.removeEventListener('pointercancel', done); grip.classList.remove('active'); };
-      if (active) e.preventDefault(); else timer = setTimeout(activate, 200);
+      if (active) { e.preventDefault(); lift(); } else { timer = setTimeout(activate, 200); }
       document.addEventListener('pointermove', move);
       document.addEventListener('pointerup', done);
       document.addEventListener('pointercancel', done);

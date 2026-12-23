@@ -183,7 +183,8 @@ header nav{min-width:118px}
 .grip{margin-left:auto;cursor:grab;touch-action:manipulation;user-select:none;color:var(--dim);font-size:22px;line-height:1;padding:4px 6px;border-radius:6px}
 .grip.active{touch-action:none}
 .grip:hover{color:var(--fg,#fff);background:#ffffff14}
-.tile.dragging{opacity:.55;outline:2px dashed var(--dim)}
+.tile.dragging{box-shadow:0 14px 28px rgba(0,0,0,.5);cursor:grabbing;transform:scale(1.02)}
+.tile.placeholder{background:transparent;border:2px dashed var(--line);box-shadow:none;padding:0}
 .arrow{cursor:pointer;user-select:none;color:var(--dim);font-size:11px;line-height:1;padding:4px 5px;border-radius:6px}
 .arrow:hover{color:var(--fg,#fff);background:#ffffff14}
 .arrow.disabled{opacity:.25;pointer-events:none}

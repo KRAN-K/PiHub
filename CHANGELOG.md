@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.18
+- Smoothed out dragging a card to reorder it on desktop: the card now actually lifts and follows your mouse in real time (with a subtle shadow and a dashed placeholder marking where it'll land), and the other cards glide out of the way instead of jump-cutting into their new spots. Previously the card just teleported between slots as you crossed into them, which read as glitchy.
+
 ## v3.17
 - Added ▲/▼ move-up/move-down arrows next to each card's drag grip, so you can reorder cards one step at a time without dragging -- the Android app's WebView doesn't support drag-and-drop.
 
