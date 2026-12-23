@@ -860,6 +860,7 @@ async function refresh() {
         el('button', { textContent: '⟳ Restart', title: 'Restart this device', onclick: () => powerHost(h, 'restart') }),
         el('button', { textContent: '⏻ Shut down', title: 'Shut this device down (needs physical power, or a smart plug, to turn it back on)', onclick: () => powerHost(h, 'shutdown') }),
         ...(h.authType === 'key' ? [] : [el('button', { className: 'owner-only', textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
+        ...(h.authType === 'password' && h.hasSecret ? [el('button', { className: 'owner-only', textContent: '👁 View password', title: 'Show the password currently saved for this card', onclick: () => viewPassword(h) })] : []),
         ...(h.os !== 'android' && h.hasSecret ? [el('button', { className: 'owner-only', textContent: '🔁 Reset login', title: 'Change the sign-in password on the device itself (over the connection Pi Hub already has), then save the new one here too', onclick: () => resetLogin(h) })] : []),
         el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
         ...(h.os === 'android' ? [el('button', { className: 'applock', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) }, ...badgeKids(h))] : []),
@@ -1076,6 +1077,27 @@ function setPassword(h) {
 // (needs a saved password or key that still works -- for a card that's actually locked out,
 // use the recovery tool linked from the Edit dialog instead). Same stay-open, inline-result
 // dialog style as setPassword, for the same reason: no flash back to the home screen.
+async function viewPassword(h) {
+  const dlg = $('#dlg'), form = $('#dlgForm');
+  dlg.oncancel = null;
+  form.replaceChildren(el('h2', { textContent: `Saved password for ${h.name}` }), el('p', { textContent: 'Looking it up…' }));
+  dlg.showModal();
+  try {
+    const { username, password } = await api(`/api/hosts/${h.id}/reveal`);
+    const uInput = el('input', { readOnly: true, value: username || '(none saved)' });
+    const pInput = el('input', { type: 'password', readOnly: true, value: password });
+    const close = el('button', { className: 'primary', type: 'button', textContent: 'Close', onclick: () => dlg.close() });
+    form.replaceChildren(
+      el('h2', { textContent: `Saved password for ${h.name}` }),
+      el('label', { textContent: 'Username' }, uInput),
+      el('label', { textContent: 'Password' }, revealable(pInput)),
+      el('div', { className: 'btns' }, close),
+    );
+  } catch (err) {
+    const close = el('button', { type: 'button', textContent: 'Close', onclick: () => dlg.close() });
+    form.replaceChildren(el('h2', { textContent: `Saved password for ${h.name}` }), el('p', { style: 'color:#ff6b81', textContent: '✗ ' + err.message }), el('div', { className: 'btns' }, close));
+  }
+}
 function resetLogin(h) {
   const dlg = $('#dlg'), form = $('#dlgForm');
   dlg.oncancel = null;

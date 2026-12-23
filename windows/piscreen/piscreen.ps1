@@ -4,7 +4,7 @@
 # and auto-configures the direct-Ethernet link's IP address. Updates itself from the
 # latest PiScreen.exe published in the Pi Hub GitHub releases.
 $ErrorActionPreference = 'Continue'
-$PiScreenVersion = '1.3'
+$PiScreenVersion = '1.4'
 
 # ---------- self-elevate ----------
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -344,7 +344,7 @@ $btnUpdate.Add_Click({
 function Show-ResetPassword {
   $dlg = New-Object Windows.Forms.Form
   $dlg.Text = 'Reset password'
-  $dlg.Size = New-Object Drawing.Size(360, 285)
+  $dlg.Size = New-Object Drawing.Size(360, 370)
   $dlg.FormBorderStyle = 'FixedDialog'
   $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false
   $dlg.StartPosition = 'CenterParent'
@@ -386,19 +386,50 @@ function Show-ResetPassword {
   $show2.Add_Click({ $pw2.PasswordChar = if ($pw2.PasswordChar -eq '*') { [char]0 } else { '*' } })
   $dlg.Controls.Add($show2)
 
+  $btnView = New-Object Windows.Forms.Button
+  $btnView.Text = 'View saved password (needs Pi Hub password above)'
+  $btnView.Location = New-Object Drawing.Point(15, 172); $btnView.Size = New-Object Drawing.Size(320, 28)
+  Style-Button $btnView
+  $dlg.Controls.Add($btnView)
+
+  $savedBox = New-Object Windows.Forms.Label
+  $savedBox.Location = New-Object Drawing.Point(15, 205); $savedBox.Size = New-Object Drawing.Size(320, 30)
+  $savedBox.Font = New-Object Drawing.Font('Consolas', 9)
+  $dlg.Controls.Add($savedBox)
+
   $result = New-Object Windows.Forms.Label
-  $result.Location = New-Object Drawing.Point(15, 175); $result.Size = New-Object Drawing.Size(320, 40)
+  $result.Location = New-Object Drawing.Point(15, 245); $result.Size = New-Object Drawing.Size(320, 40)
   $dlg.Controls.Add($result)
 
   $btnSet = New-Object Windows.Forms.Button
-  $btnSet.Text = 'Set'; $btnSet.Location = New-Object Drawing.Point(140, 225); $btnSet.Size = New-Object Drawing.Size(95, 30)
+  $btnSet.Text = 'Set'; $btnSet.Location = New-Object Drawing.Point(140, 295); $btnSet.Size = New-Object Drawing.Size(95, 30)
   Style-Button $btnSet
   $dlg.Controls.Add($btnSet)
   $btnCancel = New-Object Windows.Forms.Button
-  $btnCancel.Text = 'Close'; $btnCancel.Location = New-Object Drawing.Point(240, 225); $btnCancel.Size = New-Object Drawing.Size(95, 30)
+  $btnCancel.Text = 'Close'; $btnCancel.Location = New-Object Drawing.Point(240, 295); $btnCancel.Size = New-Object Drawing.Size(95, 30)
   Style-Button $btnCancel
   $btnCancel.Add_Click({ $dlg.Close() })
   $dlg.Controls.Add($btnCancel)
+
+  $btnView.Add_Click({
+    if (-not $pw2.Text) { $savedBox.ForeColor = $cErr; $savedBox.Text = 'Type your Pi Hub password above first.'; return }
+    $savedBox.ForeColor = $cText; $savedBox.Text = 'Looking it up...'; $savedBox.Refresh(); [Windows.Forms.Application]::DoEvents()
+    try {
+      $ip = (tailscale ip -4 | Select-Object -First 1)
+      if (-not $ip) { throw 'Could not get this PC''s Tailscale address.' }
+      $login = Invoke-RestMethod "$Hub/api/login" -Method Post -ContentType 'application/json' -Body (@{ password = $pw2.Text } | ConvertTo-Json) -TimeoutSec 20
+      $headers = @{ Authorization = "Bearer $($login.token)" }
+      $hosts = Invoke-RestMethod "$Hub/api/hosts" -Headers $headers -TimeoutSec 20
+      $card = $hosts | Where-Object { $_.host -eq $ip } | Select-Object -First 1
+      if (-not $card) { throw "No card in Pi Hub has the address $ip." }
+      $saved = Invoke-RestMethod "$Hub/api/hosts/$($card.id)/reveal" -Headers $headers -TimeoutSec 20
+      $savedBox.ForeColor = $cOk
+      $savedBox.Text = "Saved in Pi Hub -- user: $($saved.username)  password: $($saved.password)"
+    } catch {
+      $savedBox.ForeColor = $cErr
+      $savedBox.Text = "Could not retrieve it: $($_.Exception.Message)"
+    }
+  })
 
   $btnSet.Add_Click({
     $newPass = $pw1.Text

@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.05
+- New: retrieve a card's already-saved password instead of only resetting it. Added `GET /api/hosts/:id/reveal` (owner-only, password-auth cards only) and a 👁 View password button on each card in the web app. PiScreen's Reset-password dialog gained a matching "View saved password" button that looks it up from Pi Hub using the Pi Hub password already typed there.
+
 ## v3.04
 - New: PiScreen.exe is now built and hosted alongside the other installers (linked from "Add a new device" > Windows PC). It's Doug's tool for viewing/controlling a Raspberry Pi's screen from a Windows PC over Wi-Fi or a direct Ethernet link (VNC) or Android (scrcpy) -- a real dark-themed window instead of a console, installs itself to the Start Menu/Desktop, downloads TigerVNC Viewer and scrcpy as needed, auto-configures the direct-Ethernet adapter, has its own Windows-password reset (with optional push into the matching Pi Hub card), and can update itself from this repo's releases.
 

@@ -932,6 +932,17 @@ echo "pihub-resetpw-sent:$?"`;
     res.json({ ok: true });
   } catch (e) { res.status(502).json({ error: friendlySshErr(e, host) }); }
 });
+// Returns the actual saved password in plain text -- only for cards with a password saved
+// (not a private key, and not "Ask every time"), and only to the signed-in owner. This is for
+// when you just need to see what's already saved, not change it.
+app.get('/api/hosts/:id/reveal', auth, requireOwner, (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (host.authType !== 'password' || !host.secret) return res.status(400).json({ error: 'No saved password for this card (it uses a key, "Ask every time", or nothing is saved yet).' });
+  let password; try { password = decrypt(host.secret); } catch { return res.status(500).json({ error: 'Could not decrypt saved credentials' }); }
+  audit(req, 'password_revealed', host.name);
+  res.json({ username: host.username || '', password });
+});
 app.post('/api/hosts/:id/unlock', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
