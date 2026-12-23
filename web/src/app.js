@@ -996,30 +996,63 @@ function enableReorder(list) {
   });
 }
 
-// Change (or remove) the saved password for one card, without opening the full Edit form
-async function setPassword(h) {
-  const r = await ask(`Password for ${h.name}`, [
-    { name: 'username', label: 'Username', value: h.username || '' },
-    { name: 'password', label: h.hasSecret ? 'New password (replaces the saved one)' : 'Password', type: 'password', autofocus: true },
-    { name: 'mode', label: 'What to do', value: 'save', options: [['save', 'Save this password (encrypted on the Pi)'], ['ask', 'Do not save it: ask me every time'], ['test', 'Just test this password once, save nothing']] },
-  ], 'Apply', h.hasSecret ? 'A password is saved for this card now. This replaces it, or removes it.' : 'No password is saved for this card yet.');
-  if (!r) return;
-  const base = { id: h.id, name: h.name, host: h.host, sshPort: h.sshPort, vncPort: h.vncPort, os: h.os, username: r.username.trim() };
-  try {
-    if (r.mode === 'ask') {
-      await api('/api/hosts', { method: 'POST', body: { ...base, authType: 'prompt' } });
-      await ask('Done', [], 'OK', `Nothing is saved for ${h.name} now. It will ask for the password each time.`);
-    } else if (r.mode === 'test') {
-      const t = await api(`/api/hosts/${h.id}/passtest`, { method: 'POST', body: { username: base.username, password: r.password } });
-      await ask(t.ok ? 'Password works' : 'Password did not work', [], 'OK', t.ok ? 'The login succeeded. Nothing was saved.' : t.reason);
-    } else {
-      if (!r.password) { await ask('Nothing changed', [], 'OK', 'Type the new password first.'); return; }
-      await api('/api/hosts', { method: 'POST', body: { ...base, authType: 'password', secret: r.password } });
-      let t = {}; try { t = await api(`/api/hosts/${h.id}/sshtest`, { method: 'POST', body: {} }); } catch (e) { t = { ok: false, reason: e.message }; }
-      await ask(t.ok ? 'Saved and working' : 'Saved, but the login did not work', [], 'OK', t.ok ? 'The new password is saved and the login worked.' : t.reason + ' The password is still saved; tap 🔑 Password again to change it.');
-    }
-  } catch (e) { await ask('Not saved', [], 'OK', e.message); }
-  refresh();
+// Change (or remove) the saved password for one card, without opening the full Edit form.
+// Stays on this same dialog the whole time -- including while the test/save call is in
+// flight -- and shows the result as a colored line right here, instead of closing back to
+// the home list and popping a second dialog (which used to flash the home screen in between).
+function setPassword(h) {
+  const dlg = $('#dlg'), form = $('#dlgForm');
+  dlg.oncancel = null;
+  const uInput = el('input', { type: 'text', value: h.username || '', autocomplete: 'off' });
+  uInput.setAttribute('data-lpignore', 'true'); uInput.setAttribute('data-1p-ignore', 'true');
+  const pInput = el('input', { type: 'password', autocomplete: 'new-password' });
+  pInput.setAttribute('data-lpignore', 'true'); pInput.setAttribute('data-1p-ignore', 'true');
+  const modeSelect = el('select', {}, [
+    ['save', 'Save this password (encrypted on the Pi)'],
+    ['ask', 'Do not save it: ask me every time'],
+    ['test', 'Just test this password once, save nothing'],
+  ].map(([v, l]) => el('option', { value: v, textContent: l })));
+  const status = el('p', { style: 'margin:0;min-height:1.4em;font-weight:600' });
+  const cancel = el('button', { type: 'button', textContent: 'Cancel', onclick: () => dlg.close() });
+  const ok = el('button', { className: 'primary', type: 'submit', textContent: 'Apply' });
+  const setBusy = (busy) => { for (const i of [uInput, pInput, modeSelect, ok, cancel]) i.disabled = busy; };
+  form.replaceChildren(
+    el('h2', { textContent: `Password for ${h.name}` }),
+    el('p', { textContent: h.hasSecret ? 'A password is saved for this card now. This replaces it, or removes it.' : 'No password is saved for this card yet.', style: 'white-space:pre-line;margin:0;line-height:1.5' }),
+    el('label', { textContent: 'Username' }, uInput),
+    el('label', { textContent: h.hasSecret ? 'New password (replaces the saved one)' : 'Password' }, revealable(pInput)),
+    el('label', { textContent: 'What to do' }, modeSelect),
+    status,
+    el('div', { className: 'btns' }, ok, cancel),
+  );
+  setTimeout(() => uInput.focus(), 50);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    status.style.color = 'var(--dim)';
+    status.textContent = modeSelect.value === 'test' ? 'Testing the login…' : modeSelect.value === 'ask' ? 'Updating…' : 'Saving and testing the login…';
+    const username = uInput.value.trim(), password = pInput.value;
+    const base = { id: h.id, name: h.name, host: h.host, sshPort: h.sshPort, vncPort: h.vncPort, os: h.os, username };
+    const done = (ok_, text) => { status.style.color = ok_ ? 'var(--ok)' : '#ff6b81'; status.textContent = (ok_ ? '✓ ' : '✗ ') + text; };
+    try {
+      if (modeSelect.value === 'ask') {
+        await api('/api/hosts', { method: 'POST', body: { ...base, authType: 'prompt' } });
+        done(true, `Nothing is saved for ${h.name} now. It will ask for the password each time.`);
+      } else if (modeSelect.value === 'test') {
+        const t = await api(`/api/hosts/${h.id}/passtest`, { method: 'POST', body: { username, password } });
+        done(t.ok, t.ok ? 'That password works. Nothing was saved.' : t.reason);
+      } else {
+        if (!password) { done(false, 'Type the new password first.'); setBusy(false); return; }
+        await api('/api/hosts', { method: 'POST', body: { ...base, authType: 'password', secret: password } });
+        let t = {}; try { t = await api(`/api/hosts/${h.id}/sshtest`, { method: 'POST', body: {} }); } catch (e) { t = { ok: false, reason: e.message }; }
+        done(t.ok, t.ok ? 'Saved, and the login worked.' : 'Saved, but the login did not work: ' + t.reason + ' The password is still saved; tap 🔑 Password again to change it.');
+      }
+    } catch (e) { done(false, e.message); }
+    ok.type = 'button'; ok.textContent = 'Done'; ok.disabled = false; ok.onclick = () => dlg.close();
+    cancel.remove();
+    refresh();
+  };
+  dlg.showModal();
 }
 
 async function editHost(h = {}) {

@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.98
+- The 🔑 Password dialog (test/save a password) no longer closes and flashes back to the home screen while it checks the login. The result (worked / didn't work, in green or red) now shows right in the same dialog, with a Done button, instead of popping a second dialog afterward.
+
 ## v2.97
 - Tapping anywhere on a closed card now opens it, not just the small ▸ chevron (the icon, drag handle, and hide ✕ still do their own thing instead).
 
