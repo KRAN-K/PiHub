@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.11
+- PiScreen's device picker: double-clicking a device now connects right away, and pressing Enter (from the list or the address field) connects too -- no longer need to find and click the Connect button separately.
+
 ## v3.10
 - The three Windows downloads (PiHub-Setup.exe, PiHub-FixLogin.exe, PiScreen.exe) are now published with their version in the filename (e.g. PiScreen-v3.10.exe), same as the APKs. The `/install/...exe` links keep their old plain names so nothing breaks, but now look up the actual versioned asset in the latest release and redirect there, so the download you get is correctly named.
 - Fixed PiScreen's own "Check for update" (and the silent check on launch) to match the new versioned asset name instead of an exact "PiScreen.exe", which the previous rename would otherwise have broken.

@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Continue'
 # PiScreenVersion now tracks the Pi Hub release tag it shipped with (e.g. '3.08' = v3.08),
 # instead of its own separate 1.x numbering, so the number in the title bar always matches
 # what you see in Pi Hub's own changelog / release list.
-$PiScreenVersion = '3.10'
+$PiScreenVersion = '3.11'
 
 # ---------- self-elevate ----------
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -452,10 +452,16 @@ function Show-HostPicker($OsFilter, $Title, $IniKey) {
   })
 
   $result = @{ Addr = $null }
-  $btnOk.Add_Click({
+  $connect = {
     if ($manual.Text) { $result.Addr = $manual.Text; $ini[$IniKey] = $manual.Text; Save-Ini }
     $dlg.Close()
-  })
+  }
+  $btnOk.Add_Click($connect)
+  # Double-clicking a device connects right away instead of needing a separate Connect click,
+  # and Enter does the same from anywhere in the dialog (the list or the address field).
+  $list.Add_DoubleClick($connect)
+  $dlg.AcceptButton = $btnOk
+  $dlg.CancelButton = $btnCancel
   $dlg.ShowDialog($form) | Out-Null
   return $result.Addr
 }
