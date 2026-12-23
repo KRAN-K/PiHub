@@ -8,6 +8,8 @@ User=pi
 WorkingDirectory=/home/pi/pi-hub/gateway
 Environment=PORT=8787
 Environment=BIND=127.0.0.1
+# Set to 0.0.0.0 to also answer plain HTTP on your LAN, for Pi Hub's "Local network address"
+# setting (a faster, tunnel-free path when you're on the same Wi-Fi as the Pi) -- see README.
 ExecStart=/usr/bin/node server.js
 Restart=on-failure
 

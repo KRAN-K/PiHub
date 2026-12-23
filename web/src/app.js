@@ -4,6 +4,20 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import RFB from '@novnc/novnc';
 import xtermCss from '@xterm/xterm/css/xterm.css';
 
+// ---- prefer the LAN when it's reachable, before anything else loads ----
+// If this device has a local network address saved (Settings -> "Local network address"),
+// and we're not already there, try it first: on the same Wi-Fi this is faster and doesn't
+// depend on Tailscale/the internet at all. A quick timeout means a normal load barely notices
+// when the LAN address isn't reachable (different network, Pi off, etc).
+(() => {
+  let lan = '';
+  try { lan = (JSON.parse(localStorage.getItem('pihub.prefs') || '{}').lanUrl || '').replace(/\/+$/, ''); } catch {}
+  if (!lan || location.origin === lan) return;
+  fetch(lan + '/api/version', { signal: AbortSignal.timeout(700), cache: 'no-store' })
+    .then((r) => { if (r.ok) location.replace(lan + location.pathname + location.search + location.hash); })
+    .catch(() => {});
+})();
+
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -282,7 +296,7 @@ function ask(title, fields, okLabel = 'Save', message = '', cancelLabel = 'Cance
 }
 
 // ---- preferences (per device) + settings ----
-const prefs = { fontSize: 14, keepAwake: true, lockMins: 15, ...JSON.parse(localStorage.getItem('pihub.prefs') || '{}') };
+const prefs = { fontSize: 14, keepAwake: true, lockMins: 15, lanUrl: '', ...JSON.parse(localStorage.getItem('pihub.prefs') || '{}') };
 const savePrefs = () => localStorage.setItem('pihub.prefs', JSON.stringify(prefs));
 let pinSet = false;
 let displayName = '', tsKeySet = false, tsOauthSet = false, tsTag = 'tag:pihub', googleKeySet = false, gmailUser = '', gmailAppPasswordSet = false;
@@ -298,6 +312,7 @@ $('#openSettings').addEventListener('click', async () => {
     { name: 'displayName', label: 'Your name (shown in the greeting, on every device)', value: displayName },
     { name: 'fontSize', label: 'Terminal text size (this device)', type: 'number', value: prefs.fontSize },
     { name: 'keepAwake', label: 'Keep the screen on during terminal and desktop sessions (this device)', value: prefs.keepAwake ? 'yes' : 'no', options: [['yes', 'Yes'], ['no', 'No']] },
+    { name: 'lanUrl', label: 'Local network address (this device) -- e.g. http://192.168.1.50:8787, the Pi\'s address on your home Wi-Fi. When reachable, used instead of the internet/Tailscale address for a faster connection on the same network. Leave blank to always use the internet address.', value: prefs.lanUrl },
     { name: 'tsOauthId', label: tsOauthSet ? 'Tailscale OAuth client ID: SAVED (blank keeps it, CLEAR removes the OAuth setup)' : 'Tailscale OAuth client ID (best: makes a fresh single-use key for each new device, never expires)' },
     { name: 'tsOauthSecret', label: 'Tailscale OAuth client secret (starts with tskey-client-)', type: 'password' },
     { name: 'tsTag', label: 'Tag given to devices that join (must exist in your Tailscale access rules)', value: tsTag },
@@ -309,6 +324,7 @@ $('#openSettings').addEventListener('click', async () => {
   if (!r) return;
   prefs.fontSize = Math.min(28, Math.max(9, Number(r.fontSize) || 14));
   prefs.keepAwake = r.keepAwake === 'yes';
+  prefs.lanUrl = r.lanUrl.trim().replace(/\/+$/, '');
   savePrefs();
   try {
     const body = { displayName: r.displayName };

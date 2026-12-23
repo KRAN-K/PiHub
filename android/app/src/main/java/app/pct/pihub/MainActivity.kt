@@ -87,7 +87,11 @@ class MainActivity : ComponentActivity() {
                 }
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                     val base = Uri.parse(server()).host
-                    if (r.url.host == base) return false
+                    // The page itself (Settings -> "Local network address") can redirect here to its
+                    // own LAN address when that's reachable, which is a different host than the saved
+                    // server() -- still our own Pi, just over Wi-Fi instead of Tailscale, so keep it
+                    // in-app rather than kicking it out to a browser like a real "other site" link.
+                    if (r.url.host == base || isPrivateHost(r.url.host)) return false
                     startActivity(Intent(Intent.ACTION_VIEW, r.url)) // other sites (service links) open outside
                     return true
                 }
@@ -230,6 +234,16 @@ class MainActivity : ComponentActivity() {
 
     /** Address you typed under "Server", otherwise the one built into the app. */
     private fun server(): String = prefs.getString("server", null) ?: BuildConfig.DEFAULT_SERVER
+
+    /** True for a private-network host (RFC1918 LAN address, loopback, or .local) -- i.e. almost
+     * certainly still "our own Pi", just reached a different way, not an unrelated public site. */
+    private fun isPrivateHost(host: String?): Boolean {
+        if (host == null) return false
+        if (host.endsWith(".local")) return true
+        val m = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$""").matchEntire(host) ?: return false
+        val (a, b) = m.groupValues[1].toInt() to m.groupValues[2].toInt()
+        return a == 10 || a == 127 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
+    }
 
     private fun askServer(first: Boolean = false) {
         val input = EditText(this).apply {

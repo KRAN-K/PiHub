@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.19
+- Added a "Local network address" setting (Settings, saved per device) so Pi Hub can skip the tunnel entirely and talk to the Pi directly over Wi-Fi when you're on the same network -- web app, Chrome extension and Android app all benefit (the Android app's in-app browser now also allows navigating to a LAN address, not just the tunnel one, instead of kicking it out to the system browser). Requires setting `BIND=0.0.0.0` on the Pi's gateway service; see README. Leave the setting blank to keep using the tunnel only, as before.
+
 ## v3.18
 - Smoothed out dragging a card to reorder it on desktop: the card now actually lifts and follows your mouse in real time (with a subtle shadow and a dashed placeholder marking where it'll land), and the other cards glide out of the way instead of jump-cutting into their new spots. Previously the card just teleported between slots as you crossed into them, which read as glitchy.
 

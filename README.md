@@ -28,6 +28,21 @@ The gateway binds to 127.0.0.1 only. Point a subdomain (e.g. `pi.2pct.app`) at `
 using whatever already serves 2pct.app from the Pi (Cloudflare Tunnel, Caddy, nginx...).
 It MUST be HTTPS (the login token and terminal traffic ride on it). WebSocket upgrade must be enabled on the proxy.
 
+### Optional: a faster path over your own Wi-Fi
+The tunnel above always works, but it's a round trip through the internet even when your
+phone/PC and the Pi are on the same Wi-Fi. To skip that round trip on your home network:
+1. On the Pi, change `Environment=BIND=127.0.0.1` to `Environment=BIND=0.0.0.0` in the installed
+   `/etc/systemd/system/pihub.service`, then `sudo systemctl daemon-reload && sudo systemctl restart pihub`.
+   This makes the gateway answer plain HTTP on your LAN too, in addition to the tunnel -- fine for
+   a home network, but note it's unencrypted and reachable by anything on that Wi-Fi (not just your
+   own devices), unlike the tunnel.
+2. Find the Pi's LAN IP (`hostname -I` on the Pi, or your router's device list).
+3. In Pi Hub's Settings (web app or Android app -- it's saved per device), set "Local network
+   address" to `http://<that LAN IP>:8787`. Leave it blank to never use it.
+
+When that address is reachable, Pi Hub uses it automatically instead of the tunnel; otherwise it
+falls straight back to the tunnel address with barely a delay.
+
 ## 3. On the Pi, enable what you want to reach
 - SSH: `sudo systemctl enable --now ssh`
 - Desktop: Pi OS Bookworm/Trixie -> `sudo raspi-config` -> Interface Options -> VNC (RealVNC, port 5900). In RealVNC server options set
