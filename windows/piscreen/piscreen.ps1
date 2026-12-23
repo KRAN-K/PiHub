@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Continue'
 # PiScreenVersion now tracks the Pi Hub release tag it shipped with (e.g. '3.08' = v3.08),
 # instead of its own separate 1.x numbering, so the number in the title bar always matches
 # what you see in Pi Hub's own changelog / release list.
-$PiScreenVersion = '3.14'
+$PiScreenVersion = '3.15'
 
 # ---------- self-elevate ----------
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -293,52 +293,16 @@ function Get-VncViewer {
   foreach ($p in @("$env:ProgramFiles\TigerVNC\vncviewer.exe", "${env:ProgramFiles(x86)}\TigerVNC\vncviewer.exe")) {
     if (Test-Path $p) { $ini['VNCVIEWER'] = $p; Save-Ini; return $p }
   }
-  Set-Status 'No VNC viewer yet -- downloading TigerVNC Viewer...'
-  try {
-    $out = Join-Path $Work 'TigerVNC-Viewer-Setup.exe'
-    $got = $false
-
-    # Primary source: our own PiHub release. CI re-fetches TigerVNC's Windows installer from
-    # SourceForge at build time and re-hosts it as a plain release asset, so this is a normal
-    # GitHub redirect-and-download -- no SourceForge/Cloudflare bot-check to fight at install time.
-    try {
-      Invoke-WebRequest 'https://github.com/KRAN-K/PiHub/releases/latest/download/TigerVNC-Viewer-Setup.exe' -OutFile $out -UseBasicParsing -TimeoutSec 30
-      $got = $true
-    } catch { }
-
-    if (-not $got -or -not (Test-Looks-LikeExe $out)) {
-      # Fallback: ask SourceForge directly. This can come back as an HTML "choose a mirror"
-      # page instead of the file (seen in practice) -- Test-Looks-LikeExe below catches that.
-      $rel = Invoke-RestMethod 'https://sourceforge.net/projects/tigervnc/best_release.json' -Headers @{ 'User-Agent' = 'piscreen' } -TimeoutSec 20
-      $win = $rel.platform_releases.windows
-      if (-not $win -or -not $win.filename) { throw 'No Windows download found on SourceForge.' }
-      $dlUrl = "https://sourceforge.net/projects/tigervnc/files$($win.filename)/download"
-      Invoke-WebRequest $dlUrl -OutFile $out -UseBasicParsing -UserAgent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' -MaximumRedirection 10
-      $got = $true
-    }
-
-    if (-not $got -or -not (Test-Looks-LikeExe $out)) {
-      Remove-Item $out -Force -ErrorAction SilentlyContinue
-      throw 'The download did not come back as a real installer (got a web page instead). Try again in a moment, or install TigerVNC Viewer yourself from https://sourceforge.net/projects/tigervnc/files/ and re-click Connect.'
-    }
-    Set-Status "Downloaded. Opening the installer -- click through it once (defaults are fine)..."
-    Start-Process $out -Wait
-    foreach ($p in @("$env:ProgramFiles\TigerVNC\vncviewer.exe", "${env:ProgramFiles(x86)}\TigerVNC\vncviewer.exe")) {
-      if (Test-Path $p) { $ini['VNCVIEWER'] = $p; Save-Ini; return $p }
-    }
-    Set-Status 'Installed, but could not find vncviewer.exe automatically.' $cWarn
-  } catch { Set-Status "Could not download it automatically: $($_.Exception.Message)" $cErr }
+  # TigerVNC's Windows installer is only published on SourceForge, and SourceForge's download
+  # site sits behind bot-protection that blocks a scripted request outright -- confirmed from
+  # three different places (this build server, GitHub's own CI runners, and Doug's own PC) that
+  # it returns a 403 or an HTML "are you human" page instead of the file no matter how
+  # browser-like the request is made to look. There is no reliable way to fetch it silently.
+  # A real browser sails straight through that same check, so hand the download to the user's
+  # actual browser instead of trying to script around it.
+  Set-Status 'No VNC viewer yet -- opening the TigerVNC download page in your browser. Install it, then click Connect again.' $cWarn
+  try { Start-Process 'https://sourceforge.net/projects/tigervnc/files/latest/download' } catch { }
   return $null
-}
-
-# True only if $Path exists, is a plausible size, and starts with the MZ/PE magic bytes --
-# i.e. is actually an executable and not a mirror-chooser or error page saved with a .exe name.
-function Test-Looks-LikeExe($Path) {
-  if (-not (Test-Path $Path) -or (Get-Item $Path).Length -lt 500KB) { return $false }
-  $head = New-Object byte[] 2
-  $fs = [System.IO.File]::OpenRead($Path)
-  try { [void]$fs.Read($head, 0, 2) } finally { $fs.Close() }
-  return ($head[0] -eq 0x4D -and $head[1] -eq 0x5A)
 }
 
 function Get-Scrcpy {

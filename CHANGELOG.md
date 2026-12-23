@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.15
+- Gave up fighting SourceForge for TigerVNC: its download site 403'd a scripted fetch from three different places (this build server, GitHub's own CI runners, and Doug's PC), so no User-Agent trick or re-hosting plan was ever going to be reliable. When no VNC viewer is found now, PiScreen opens TigerVNC's download page in your actual browser instead -- which isn't blocked -- so you can install it once, then click Connect again.
+
 ## v3.14
 - Fixed TigerVNC auto-download for good: SourceForge's download site sits behind bot-protection that can return an HTML "verify you're a browser" page to a scripted request even with a convincing User-Agent, which is what was still happening in v3.13. CI now fetches the TigerVNC Windows installer once at build time (where it isn't bot-blocked) and re-hosts it as a plain Pi Hub release asset; PiScreen downloads it from there -- a normal GitHub download, nothing to fight. SourceForge is kept only as a fallback for the rare case a build didn't manage to re-fetch it.
 

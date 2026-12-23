@@ -41,25 +41,6 @@ jobs:
           GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H windowsgui" -o ../../PiScreen.exe .
       - name: Package Chrome extension
         run: (cd extension && zip -qr ../PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip .)
-      - name: Fetch TigerVNC Windows installer (re-hosted on our own release so PiScreen
-          doesn't have to fight SourceForge's bot-protection at install time)
-        continue-on-error: true
-        run: |
-          set -e
-          REL=$(curl -fsSL -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' 'https://sourceforge.net/projects/tigervnc/best_release.json')
-          FNAME=$(python3 -c "import json,sys; print(json.load(sys.stdin)['platform_releases']['windows']['filename'])" <<< "$REL")
-          URL="https://sourceforge.net/projects/tigervnc/files${FNAME}/download"
-          ok=0
-          for i in 1 2 3; do
-            if curl -fL -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' -o TigerVNC-Viewer-Setup.exe "$URL"; then ok=1; break; fi
-            sleep 5
-          done
-          if [ "$ok" = 1 ] && [ "$(head -c2 TigerVNC-Viewer-Setup.exe)" = "MZ" ]; then
-            echo "Fetched TigerVNC installer ($(stat -c%s TigerVNC-Viewer-Setup.exe) bytes)"
-          else
-            echo "::warning::Could not fetch a valid TigerVNC installer from SourceForge this run -- last release's copy (if any) stays in place"
-            rm -f TigerVNC-Viewer-Setup.exe
-          fi
       - run: gradle assembleDebug
         working-directory: android
       - name: Name the APKs and Windows exes with their version
@@ -84,7 +65,6 @@ jobs:
           FILE=PiHub-$TAG.apk
           FIXFILE=PiHub-FixSSH-$TAG.apk
           EXES="PiHub-Setup-$TAG.exe PiHub-FixLogin-$TAG.exe PiScreen-$TAG.exe"
-          if [ -f TigerVNC-Viewer-Setup.exe ]; then EXES="$EXES TigerVNC-Viewer-Setup.exe"; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$FILE" "$FIXFILE" install/Install-PiHub.desktop $EXES PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip --clobber
           else
