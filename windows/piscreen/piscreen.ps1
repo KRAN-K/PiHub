@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Continue'
 # PiScreenVersion now tracks the Pi Hub release tag it shipped with (e.g. '3.08' = v3.08),
 # instead of its own separate 1.x numbering, so the number in the title bar always matches
 # what you see in Pi Hub's own changelog / release list.
-$PiScreenVersion = '3.13'
+$PiScreenVersion = '3.14'
 
 # ---------- self-elevate ----------
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -295,30 +295,31 @@ function Get-VncViewer {
   }
   Set-Status 'No VNC viewer yet -- downloading TigerVNC Viewer...'
   try {
-    # TigerVNC's GitHub releases carry no Windows binaries at all (source only) -- the actual
-    # installers are published on SourceForge. Its best_release.json gives a direct, versioned
-    # link to the current Windows installer.
-    $rel = Invoke-RestMethod 'https://sourceforge.net/projects/tigervnc/best_release.json' -Headers @{ 'User-Agent' = 'piscreen' } -TimeoutSec 20
-    $win = $rel.platform_releases.windows
-    if (-not $win -or -not $win.filename) { throw 'No Windows download found on SourceForge.' }
-    # Use SourceForge's own "files/.../download" mirror-redirect URL rather than the raw CDN
-    # link in best_release.json -- that link carries a short-lived signed token and, hit with
-    # a non-browser User-Agent, can come back as an HTML page instead of the real file (which
-    # then fails to launch with "The file or directory is corrupted and unreadable").
-    $dlUrl = "https://sourceforge.net/projects/tigervnc/files$($win.filename)/download"
-    $out = Join-Path $Work (Split-Path $win.filename -Leaf)
-    Invoke-WebRequest $dlUrl -OutFile $out -UseBasicParsing -UserAgent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' -MaximumRedirection 10
-    # Verify we actually got an .exe (starts with the MZ/PE magic bytes), not a mirror-chooser
-    # HTML page saved with an .exe extension -- Start-Process would otherwise try to launch
-    # that garbage and fail with a confusing "corrupted and unreadable" error.
-    $head = New-Object byte[] 2
-    if (Test-Path $out) {
-      $fs = [System.IO.File]::OpenRead($out)
-      try { [void]$fs.Read($head, 0, 2) } finally { $fs.Close() }
+    $out = Join-Path $Work 'TigerVNC-Viewer-Setup.exe'
+    $got = $false
+
+    # Primary source: our own PiHub release. CI re-fetches TigerVNC's Windows installer from
+    # SourceForge at build time and re-hosts it as a plain release asset, so this is a normal
+    # GitHub redirect-and-download -- no SourceForge/Cloudflare bot-check to fight at install time.
+    try {
+      Invoke-WebRequest 'https://github.com/KRAN-K/PiHub/releases/latest/download/TigerVNC-Viewer-Setup.exe' -OutFile $out -UseBasicParsing -TimeoutSec 30
+      $got = $true
+    } catch { }
+
+    if (-not $got -or -not (Test-Looks-LikeExe $out)) {
+      # Fallback: ask SourceForge directly. This can come back as an HTML "choose a mirror"
+      # page instead of the file (seen in practice) -- Test-Looks-LikeExe below catches that.
+      $rel = Invoke-RestMethod 'https://sourceforge.net/projects/tigervnc/best_release.json' -Headers @{ 'User-Agent' = 'piscreen' } -TimeoutSec 20
+      $win = $rel.platform_releases.windows
+      if (-not $win -or -not $win.filename) { throw 'No Windows download found on SourceForge.' }
+      $dlUrl = "https://sourceforge.net/projects/tigervnc/files$($win.filename)/download"
+      Invoke-WebRequest $dlUrl -OutFile $out -UseBasicParsing -UserAgent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' -MaximumRedirection 10
+      $got = $true
     }
-    if (-not (Test-Path $out) -or (Get-Item $out).Length -lt 500KB -or $head[0] -ne 0x4D -or $head[1] -ne 0x5A) {
+
+    if (-not $got -or -not (Test-Looks-LikeExe $out)) {
       Remove-Item $out -Force -ErrorAction SilentlyContinue
-      throw 'The download from SourceForge did not come back as a real installer (got a web page instead). Try again in a moment, or install TigerVNC Viewer yourself from https://sourceforge.net/projects/tigervnc/files/ and re-click Connect.'
+      throw 'The download did not come back as a real installer (got a web page instead). Try again in a moment, or install TigerVNC Viewer yourself from https://sourceforge.net/projects/tigervnc/files/ and re-click Connect.'
     }
     Set-Status "Downloaded. Opening the installer -- click through it once (defaults are fine)..."
     Start-Process $out -Wait
@@ -328,6 +329,16 @@ function Get-VncViewer {
     Set-Status 'Installed, but could not find vncviewer.exe automatically.' $cWarn
   } catch { Set-Status "Could not download it automatically: $($_.Exception.Message)" $cErr }
   return $null
+}
+
+# True only if $Path exists, is a plausible size, and starts with the MZ/PE magic bytes --
+# i.e. is actually an executable and not a mirror-chooser or error page saved with a .exe name.
+function Test-Looks-LikeExe($Path) {
+  if (-not (Test-Path $Path) -or (Get-Item $Path).Length -lt 500KB) { return $false }
+  $head = New-Object byte[] 2
+  $fs = [System.IO.File]::OpenRead($Path)
+  try { [void]$fs.Read($head, 0, 2) } finally { $fs.Close() }
+  return ($head[0] -eq 0x4D -and $head[1] -eq 0x5A)
 }
 
 function Get-Scrcpy {
