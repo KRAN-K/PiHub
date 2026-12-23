@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.00
+- New: PiHub-FixLogin.exe (Windows) and pihub-fixlogin.sh (Pi OS/Linux) -- standalone, self-elevating recovery tools for when a device is signed in (facial recognition, a saved session) but the actual password is forgotten. Run them on the device itself: they show the sign-in username, can set a brand new known password without needing the old one, and push the result straight onto that device's own Pi Hub card. Linked from the 🔑 Password dialog on Windows and Pi OS cards, and built by CI alongside the other installers.
+
 ## v2.99
 - New: 🔁 Reset login button on each card (Pi OS and Windows; not shown for Android, which signs in with a key, or for a card with no saved password/key yet). Changes the sign-in password on the device itself, over the connection Pi Hub already has, then updates the saved password here to match. This is for rotating a password that still works -- a card that's actually locked out needs the device-side recovery step first (see Edit).
 

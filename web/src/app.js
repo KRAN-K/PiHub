@@ -1025,6 +1025,12 @@ function setPassword(h) {
     el('label', { textContent: 'What to do' }, modeSelect),
     status,
     el('div', { className: 'btns' }, ok, cancel),
+    ...(h.os === 'windows' || h.os === 'pi' ? [el('p', { className: 'dim', style: 'font-size:12px;margin:2px 0 0' },
+      "Don't know any working password at all? ",
+      h.os === 'windows'
+        ? el('a', { className: 'dl', href: '/install/PiHub-FixLogin.exe', download: 'PiHub-FixLogin.exe', textContent: 'PiHub-FixLogin.exe' })
+        : el('a', { className: 'dl', href: '/install/pihub-fixlogin.sh', download: 'pihub-fixlogin.sh', textContent: 'pihub-fixlogin.sh' }),
+      ' runs on the device itself (you need to be signed in there as an admin) to set a brand new one and save it here automatically.')] : []),
   );
   setTimeout(() => uInput.focus(), 50);
   form.onsubmit = async (e) => {

@@ -453,9 +453,10 @@ app.post('/api/sftp/:sid/delete', auth, sftpAuth, (req, res) => {
 app.get('/install/PiHub.apk', (_req, res) => res.redirect(`https://github.com/KRAN-K/PiHub/releases/download/v${VERSION}/PiHub-v${VERSION}.apk`));
 app.get('/install/PiHub-FixSSH.apk', (_req, res) => res.redirect(`https://github.com/KRAN-K/PiHub/releases/download/v${VERSION}/PiHub-FixSSH-v${VERSION}.apk`));
 app.get('/install/PiHub-Setup.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiHub-Setup.exe'));
+app.get('/install/PiHub-FixLogin.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiHub-FixLogin.exe'));
 
 // ---------- installer downloads (public scripts, no secrets) ----------
-const INSTALL_FILES = ['Install-PiHub.desktop', 'pihub-pi.sh', 'pihub-android.sh', 'pihub-fix-ssh-widget.sh'];
+const INSTALL_FILES = ['Install-PiHub.desktop', 'pihub-pi.sh', 'pihub-android.sh', 'pihub-fix-ssh-widget.sh', 'pihub-fixlogin.sh'];
 app.get('/install/:file', (req, res) => {
   const f = req.params.file;
   if (!INSTALL_FILES.includes(f)) return res.sendStatus(404);
