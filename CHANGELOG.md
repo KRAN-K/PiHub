@@ -1,6 +1,10 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.95
+- Host cards now default to collapsed on every card that hasn't been explicitly expanded, instead of starting expanded until you collapsed one -- a fresh Pi Hub load (or a newly added device) now shows everything collapsed by default. Expanding a card still remembers that choice.
+- Collapsed cards now look like a proper compact row instead of a half-empty card: tighter padding, a hover highlight so it's clear the row is clickable, a bigger chevron, and the device-type/OS chip now stays visible when collapsed instead of disappearing (the "Locked" / "You are here" / "Last used" badges already did).
+
 ## v2.94
 - The Pi OS installer's "Pi Hub" desktop shortcut now opens Pi Hub as its own app window (no browser tabs or address bar, via Chromium's `--app=` mode, with a Firefox fallback) instead of a plain browser tab, and gives it a proper icon instead of a generic one. Pi Hub already ships as an installable app (manifest + service worker); this just makes the auto-created shortcut use that instead of a bookmark. Re-run the installer on an already-set-up Pi to upgrade its shortcut too.
 

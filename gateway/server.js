@@ -1355,9 +1355,12 @@ app.post('/api/hosts/:id/view', auth, (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
   const b = req.body || {};
-  for (const k of ['hidden', 'collapsed']) if (k in b) { if (b[k] === true) host[k] = true; else delete host[k]; }
+  if ('hidden' in b) { if (b.hidden === true) host.hidden = true; else delete host.hidden; }
+  // Cards default to collapsed now, so "expanded" has to be a real stored fact (collapsed:false),
+  // not just "key absent" -- otherwise there'd be no way to tell "never touched" from "expanded".
+  if ('collapsed' in b) host.collapsed = b.collapsed === true;
   saveConfig(cfg);
-  res.json({ hidden: !!host.hidden, collapsed: !!host.collapsed });
+  res.json({ hidden: !!host.hidden, collapsed: host.collapsed !== false });
 });
 
 app.post('/api/hosts/:id/note', auth, (req, res) => {

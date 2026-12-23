@@ -825,9 +825,9 @@ async function refresh() {
   const hl = $('#hostList'); hl.replaceChildren();
   shownHosts = hosts.filter((h) => !h.hidden);
   for (const h of shownHosts) {
-    hl.append(el('div', { className: 'tile' + (h.collapsed ? ' collapsed' : '') },
+    hl.append(el('div', { className: 'tile' + (h.collapsed !== false ? ' collapsed' : '') },
       el('b', { className: 'htitle' },
-        el('span', { className: 'chev', title: 'Collapse or expand this card', textContent: h.collapsed ? '▸' : '▾', onclick: (e) => toggleCollapse(h, e.currentTarget.closest('.tile')) }),
+        el('span', { className: 'chev', title: 'Collapse or expand this card', textContent: h.collapsed !== false ? '▸' : '▾', onclick: (e) => toggleCollapse(h, e.currentTarget.closest('.tile')) }),
         hostIconEl(h, () => pickIcon(h)),
         el('span', { className: 'hname' + (h.name.length > 12 ? ' long' : ''), title: h.name, textContent: h.name }),
         el('span', { className: 'dot', id: 'dot-' + h.id, title: 'Checking…' }),
@@ -867,6 +867,7 @@ async function refresh() {
   }
   shownHosts.forEach((h, i) => { if (hl.children[i]) hl.children[i].dataset.id = h.id; });
   enableReorder(hl);
+  syncCollapseAllLabel();
   renderHidden();
   paintMarks();
   if (myIp === null) loadWhoami();
@@ -890,6 +891,15 @@ $('#collapseAll').onclick = async () => {
   await Promise.all(tiles.map((t, i) => toggleCollapse(shownHosts[i], t, collapse)));
   $('#collapseAll').textContent = collapse ? '⇕ Expand all' : '⇕ Collapse all';
 };
+// Keep the bulk button's label matching what a click would actually do, since cards now
+// default to collapsed (new hosts, or any host never explicitly expanded) rather than
+// remembering a per-host expanded state as the default.
+function syncCollapseAllLabel() {
+  const tiles = [...$('#hostList').children].filter((t) => t.classList.contains('tile'));
+  if (!tiles.length) return;
+  const anyExpanded = tiles.some((t) => !t.classList.contains('collapsed'));
+  $('#collapseAll').textContent = anyExpanded ? '⇕ Collapse all' : '⇕ Expand all';
+}
 function renderHidden() {
   const box = $('#hiddenHosts'); box.replaceChildren();
   const hid = hosts.filter((h) => h.hidden);

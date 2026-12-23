@@ -185,14 +185,18 @@ header nav{min-width:118px}
 .grip:hover{color:var(--fg,#fff);background:#ffffff14}
 .tile.dragging{opacity:.55;outline:2px dashed var(--dim)}
 
-.chev{cursor:pointer;user-select:none;color:var(--dim);font-size:16px;width:18px;text-align:center}
+.chev{cursor:pointer;user-select:none;color:var(--dim);font-size:19px;width:22px;text-align:center;border-radius:6px;transition:color .1s,background .1s}
+.chev:hover{color:var(--fg);background:#ffffff14}
 .dot{width:10px;height:10px;border-radius:50%;background:#777;display:inline-block;flex:none}
 .dot.on{background:#2fbf71;box-shadow:0 0 6px #2fbf7188}.dot.off{background:#d6203b}
 .onl{font-size:12px;font-weight:600;color:var(--dim)}.onl.on{color:#2fbf71}.onl.off{color:#e0546a}
 .hide{cursor:pointer;color:var(--dim);font-size:15px;padding:2px 6px;border-radius:6px;margin-left:2px}
 .hide:hover{color:#fff;background:#ffffff14}
-.tile.collapsed>:not(.htitle){display:none}
-.tile.collapsed{gap:0}
+.tile.collapsed>:not(.htitle):not(.marks):not(.devtype){display:none}
+.tile.collapsed{gap:0;padding:9px 14px;transition:background .1s}
+.tile.collapsed:hover{background:#1f232c}
+.tile.collapsed>.marks{margin:4px 0 0}
+.tile.collapsed>.devtype{margin:4px 0 0!important}
 .hiddenhosts{margin-top:10px;color:var(--dim)}.hiddenhosts summary{cursor:pointer;padding:6px 2px}
 .hiddenhosts .hrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;margin-top:6px}
 .dlbanner{position:fixed;left:12px;right:12px;bottom:14px;z-index:99;background:#14304d;color:#fff;border:1px solid #2b5c8f;border-radius:10px;padding:12px 14px;font-size:15px;line-height:1.4}
