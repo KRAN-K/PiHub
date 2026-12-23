@@ -825,7 +825,17 @@ async function refresh() {
   const hl = $('#hostList'); hl.replaceChildren();
   shownHosts = hosts.filter((h) => !h.hidden);
   for (const h of shownHosts) {
-    hl.append(el('div', { className: 'tile' + (h.collapsed !== false ? ' collapsed' : '') },
+    hl.append(el('div', {
+      className: 'tile' + (h.collapsed !== false ? ' collapsed' : ''),
+      // Clicking anywhere on a closed card opens it -- except the controls that already do
+      // their own thing (icon picker, drag grip, hide ✕; the chevron also toggles on its own).
+      onclick: (e) => {
+        const tile = e.currentTarget;
+        if (!tile.classList.contains('collapsed')) return;
+        if (e.target.closest('.hicon,.grip,.hide,.chev')) return;
+        toggleCollapse(h, tile, false);
+      },
+    },
       el('b', { className: 'htitle' },
         el('span', { className: 'chev', title: 'Collapse or expand this card', textContent: h.collapsed !== false ? '▸' : '▾', onclick: (e) => toggleCollapse(h, e.currentTarget.closest('.tile')) }),
         hostIconEl(h, () => pickIcon(h)),
