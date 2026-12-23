@@ -1099,7 +1099,7 @@ function resetLogin(h) {
 }
 
 async function editHost(h = {}) {
-  const r = await ask(h.id ? 'Edit host' : 'Add host', [
+  const p = ask(h.id ? 'Edit host' : 'Add host', [
     { name: 'name', label: 'Name', value: h.name, autofocus: true },
     { name: 'host', label: 'Address (IP or hostname, as seen from the Pi)', value: h.host, placeholder: '192.168.1.50' },
     { name: 'username', label: 'Username', value: h.username },
@@ -1115,6 +1115,14 @@ async function editHost(h = {}) {
       { name: 'newDeviceName', label: 'New device name (letters, numbers and dashes, no spaces)', placeholder: 'pi16-office' },
     ] : []),
   ]);
+  if (h.os === 'android') {
+    $('#dlgForm').insertBefore(el('p', { className: 'dim', style: 'font-size:12px;margin:2px 0 0' },
+      "Key stopped working (box was reset or re-flashed)? Run ",
+      el('a', { className: 'dl', href: '/install/Fix-Android-Key.cmd', download: 'Fix-Android-Key.cmd', textContent: 'Fix-Android-Key.cmd' }),
+      ' on a Windows PC on the same network as the box -- it re-reads the key over ADB and saves it onto this card.'),
+      $('#dlgForm .btns'));
+  }
+  const r = await p;
   if (!r) return;
   const { secretPw, secretKey, renameOn, newDeviceName, ...rest } = r;
   const secret = rest.authType === 'key' ? secretKey : rest.authType === 'password' ? secretPw : '';

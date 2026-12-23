@@ -1,6 +1,6 @@
 {
   "name": "pi-hub-web",
-  "version": "3.00.0",
+  "version": "3.01.0",
   "private": true,
   "type": "module",
   "scripts": {

@@ -456,7 +456,7 @@ app.get('/install/PiHub-Setup.exe', (_req, res) => res.redirect('https://github.
 app.get('/install/PiHub-FixLogin.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiHub-FixLogin.exe'));
 
 // ---------- installer downloads (public scripts, no secrets) ----------
-const INSTALL_FILES = ['Install-PiHub.desktop', 'pihub-pi.sh', 'pihub-android.sh', 'pihub-fix-ssh-widget.sh', 'pihub-fixlogin.sh'];
+const INSTALL_FILES = ['Install-PiHub.desktop', 'pihub-pi.sh', 'pihub-android.sh', 'pihub-fix-ssh-widget.sh', 'pihub-fixlogin.sh', 'pihub-android-kit.ps1', 'pihub-android-keyfix.ps1', 'Install-Android-Pi.cmd', 'Fix-Android-Key.cmd'];
 app.get('/install/:file', (req, res) => {
   const f = req.params.file;
   if (!INSTALL_FILES.includes(f)) return res.sendStatus(404);

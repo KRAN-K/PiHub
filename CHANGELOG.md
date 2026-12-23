@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.01
+- New: Fix-Android-Key.cmd / pihub-android-keyfix.ps1 -- the Android equivalent of the login-recovery tools, for when an already-added Android Pi box's card stops working because its SSH key is gone or wrong (reset, re-flash, never saved right). Run from a Windows PC on the same network as the box: re-reads the key over ADB and saves it onto the box's existing card (matched by its Tailscale address), instead of creating a duplicate. Linked from the Edit dialog on Android cards. (Android boxes sign in with this key, not a password, so there's no APK-based "forgot my password" tool for them -- this is the actual equivalent.)
+
 ## v3.00
 - New: PiHub-FixLogin.exe (Windows) and pihub-fixlogin.sh (Pi OS/Linux) -- standalone, self-elevating recovery tools for when a device is signed in (facial recognition, a saved session) but the actual password is forgotten. Run them on the device itself: they show the sign-in username, can set a brand new known password without needing the old one, and push the result straight onto that device's own Pi Hub card. Linked from the 🔑 Password dialog on Windows and Pi OS cards, and built by CI alongside the other installers.
 
