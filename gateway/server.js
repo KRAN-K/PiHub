@@ -253,6 +253,10 @@ const publicHost = (h) => ({ ...h, secret: undefined, hasSecret: !!h.secret, pin
 const slug = () => crypto.randomBytes(5).toString('hex');
 
 app.get('/api/hosts', auth, (req, res) => res.json(cfg.hosts.filter((h) => hostVisible(req.account, h)).map(publicHost)));
+// No sign-in needed -- just the bare inventory (name, address, kind of device) for picking a
+// device in a tool like PiScreen, never a secret or a username. Pi Hub itself is only reachable
+// over Doug's own Tailscale network, so this doesn't put anything sensitive on the open internet.
+app.get('/api/public/hosts', (_req, res) => res.json(cfg.hosts.map((h) => ({ id: h.id, name: h.name, host: h.host, os: h.os || null }))));
 
 // Free, no-key, no-signup geocoding for the "street address" a host can be given directly -- no
 // Google account or billing needed, since Doug just wants to type where a Pi actually is rather

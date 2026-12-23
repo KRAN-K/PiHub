@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Continue'
 # PiScreenVersion now tracks the Pi Hub release tag it shipped with (e.g. '3.08' = v3.08),
 # instead of its own separate 1.x numbering, so the number in the title bar always matches
 # what you see in Pi Hub's own changelog / release list.
-$PiScreenVersion = '3.08'
+$PiScreenVersion = '3.09'
 
 # ---------- self-elevate ----------
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -427,12 +427,14 @@ function Show-HostPicker($OsFilter, $Title, $IniKey) {
   $load = {
     $list.Items.Clear()
     $lblStatus.ForeColor = $cText; $lblStatus.Text = 'Loading your devices from Pi Hub...'; $lblStatus.Refresh()
-    $token = Get-HubToken
-    if (-not $token) { $lblStatus.ForeColor = $cWarn; $lblStatus.Text = "Cancelled -- you can still type an address below, or click Reload to try again."; return }
     try {
-      $headers = @{ Authorization = "Bearer $token" }
-      $all = Invoke-RestMethod "$Hub/api/hosts" -Headers $headers -TimeoutSec 20
-      $picked.Hosts = @($all | Where-Object { -not $OsFilter -or $_.os -eq $OsFilter })
+      # No sign-in needed for the bare device list -- just name/address/kind, same as the
+      # add-device screen in Pi Hub itself. Your Pi Hub password is only asked for the moment
+      # something sensitive is needed (viewing/changing a saved password).
+      $all = Invoke-RestMethod "$Hub/api/public/hosts" -TimeoutSec 20
+      # Cards made before the "kind of device" field existed have no os set at all -- include
+      # those too for Pi OS (Wi-Fi/Ethernet), since they're almost certainly Pi boxes, not Android.
+      $picked.Hosts = @($all | Where-Object { -not $OsFilter -or $_.os -eq $OsFilter -or (-not $_.os -and $OsFilter -ne 'android') })
       if (-not $picked.Hosts) {
         $lblStatus.ForeColor = $cWarn; $lblStatus.Text = 'No matching devices are in Pi Hub yet -- type an address below.'
         return
@@ -440,7 +442,6 @@ function Show-HostPicker($OsFilter, $Title, $IniKey) {
       $lblStatus.ForeColor = $cOk; $lblStatus.Text = "$($picked.Hosts.Count) device(s) found -- pick one, or type an address below."
       foreach ($hh in $picked.Hosts) { $list.Items.Add("$($hh.name)  --  $($hh.host)") | Out-Null }
     } catch {
-      Clear-HubTokenIfAuthError $_.Exception.Message
       $lblStatus.ForeColor = $cErr; $lblStatus.Text = "Could not load devices: $($_.Exception.Message)"
     }
   }

@@ -1,6 +1,10 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.09
+- PiScreen's device picker (Wi-Fi / Android buttons) no longer needs any Pi Hub login at all to list devices -- it hits a new public, no-auth `GET /api/public/hosts` (name/address/kind only, never a password) so it loads instantly every time, same as browsing the add-device screen in Pi Hub itself. Your Pi Hub password is still asked for, once per run at most, only when something sensitive is actually needed (View password / Reset password).
+- Also fixed older Pi cards with no "kind of device" set not showing up in the Wi-Fi picker -- they're now included there (just not in the Android picker) instead of being silently filtered out.
+
 ## v3.08
 - PiScreen: its own version number now matches Pi Hub's (shown as "PiScreen v3.08" -- previously it had a separate 1.x counter that didn't line up with the Pi Hub release it shipped in).
 - PiScreen: added a "View password" button next to Reset password at the top of the window, so you can see what's currently saved in Pi Hub for this PC without going through Reset first.
