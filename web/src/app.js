@@ -885,7 +885,7 @@ async function refresh() {
         ...(h.authType === 'key' ? [] : [el('button', { className: 'owner-only', textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
         ...(h.authType === 'password' && h.hasSecret ? [el('button', { className: 'owner-only', textContent: '👁 View password', title: 'Show the password currently saved for this card', onclick: () => viewPassword(h) })] : []),
         ...(h.os !== 'android' && h.hasSecret ? [el('button', { className: 'owner-only', textContent: '🔁 Reset login', title: 'Change the sign-in password on the device itself (over the connection Pi Hub already has), then save the new one here too', onclick: () => resetLogin(h) })] : []),
-        el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
+        ...(h.theftWatch === false ? [] : [el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) })]),
         ...(h.os === 'android' ? [el('button', { className: 'applock', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) }, ...badgeKids(h))] : []),
         ...(h.os === 'android' ? [el('button', { id: 'apl-' + h.id, className: 'applock ' + appLockClass(h), title: appLockTitle(h), onclick: () => protectApp(h) }, ...appLockKids(h))] : []),
         el('button', { className: 'owner-only', textContent: '✏️ Edit', onclick: () => editHost(h) }),
@@ -1232,6 +1232,7 @@ async function editHost(h = {}) {
     { name: 'authType', label: 'Credentials', value: h.authType || 'prompt', options: [['prompt', 'Ask every time'], ['password', 'Save password (encrypted)'], ['key', 'Save private key (encrypted)']] },
     { name: 'secretPw', label: 'Password to save (only if "Save password"; blank keeps the saved one)', type: 'password' },
     { name: 'secretKey', label: 'Private key to save (only if "Save private key")', multiline: true },
+    { name: 'noPin', label: 'Never require a PIN for this card (also stops it from ever locking itself if it goes offline)', type: 'checkbox', value: h.theftWatch === false },
     ...(h.id && h.authType === 'password' ? [
       { name: 'renameOn', label: 'Advanced: also rename the actual device (hostname + Tailscale name). Tick to enable.', type: 'checkbox', value: false },
       { name: 'newDeviceName', label: 'New device name (letters, numbers and dashes, no spaces)', placeholder: 'pi16-office' },
@@ -1460,7 +1461,7 @@ setInterval(() => {
 
 $('#openLock').addEventListener('click', async () => {
   const r = await ask('PIN and lock', [
-    { name: 'lockMins', label: 'Lock Pi Hub after being idle (this device)', value: String(prefs.lockMins), options: [['1', '1 minute'], ['5', '5 minutes'], ['15', '15 minutes'], ['30', '30 minutes'], ['0', 'Never']] },
+    { name: 'lockMins', label: 'Lock Pi Hub after being idle (this device)', value: String(prefs.lockMins), options: [['1', '1 minute'], ['5', '5 minutes'], ['15', '15 minutes'], ['30', '30 minutes'], ['0', 'Never (stay unlocked once you enter it)']] },
     ...(pinSet ? [{ name: 'current', label: 'Current PIN code (only to change or remove it)', type: 'password' }] : []),
     { name: 'pin', label: pinSet ? 'New PIN code, 4 to 12 digits (blank keeps the current one)' : 'Choose a PIN code, 4 to 12 digits', type: 'password' },
     { name: 'pin2', label: 'Type the new PIN code again', type: 'password' },
@@ -1649,7 +1650,7 @@ let lockdownIds = [];
 async function lockdown() {
   if (!pinSet) { alert('Set the main PIN code first: tap 🔒 PIN and lock at the bottom of the page.'); return; }
   const r = await ask('🚨 Lockdown', [
-    ...hosts.map((h) => ({ name: 'c_' + h.id, label: h.name + (h.locked ? ' (already locked)' : ''), type: 'checkbox', value: lockdownIds.includes(h.id) })),
+    ...hosts.filter((h) => h.theftWatch !== false).map((h) => ({ name: 'c_' + h.id, label: h.name + (h.locked ? ' (already locked)' : ''), type: 'checkbox', value: lockdownIds.includes(h.id) })),
     { name: 'screen', label: 'Also ask each device to lock its own screen', type: 'checkbox', value: true },
   ], 'Lock them now', 'Tick the cards to lock. Your choice is remembered, so next time it is one tap. Each card unlocks with its own PIN, or the main PIN.');
   if (!r) return;

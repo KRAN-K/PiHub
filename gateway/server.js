@@ -285,6 +285,11 @@ app.post('/api/hosts', auth, requireOwner, async (req, res) => {
     authType: ['password', 'key', 'prompt'].includes(b.authType) ? b.authType : 'prompt',
   });
   if (['pi', 'android', 'windows'].includes(b.os)) rec.os = b.os;
+  if ('noPin' in b) {
+    rec.theftWatch = !b.noPin;
+    // turning "never require a PIN" on unlocks it right away, same as removing the main PIN does
+    if (b.noPin) { delete rec.locked; delete rec.pin; delete rec.autoLocked; delete rec.autoLockedAt; }
+  }
   if ('deviceType' in b) { const t = String(b.deviceType || '').trim().slice(0, 30); if (t) rec.deviceType = t; else delete rec.deviceType; }
   if ('knownAddress' in b) {
     const addr = String(b.knownAddress || '').trim().slice(0, 200);
@@ -856,6 +861,7 @@ app.post('/api/hosts/:id/overlay', auth, async (req, res) => {
 app.post('/api/hosts/:id/lock', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (host.theftWatch === false) return res.status(400).json({ error: 'This card is set to never require a PIN. Turn that off in Edit first.' });
   if (!cfg.pin) return res.status(400).json({ error: 'Set the main PIN code first (🔒 PIN and lock at the bottom of the page).' });
   const own = String((req.body || {}).pin || '');
   if (own) {
@@ -870,7 +876,7 @@ app.post('/api/hosts/:id/lock', auth, async (req, res) => {
 // Lock every selected card in one go (the selection is remembered)
 app.post('/api/lockdown', auth, requireOwner, async (req, res) => {
   if (!cfg.pin) return res.status(400).json({ error: 'Set the main PIN code first (🔒 PIN and lock at the bottom of the page).' });
-  const ids = (Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(String).filter((id) => cfg.hosts.some((h) => h.id === id));
+  const ids = (Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(String).filter((id) => { const h = cfg.hosts.find((x) => x.id === id); return h && h.theftWatch !== false; });
   cfg.lockdown = ids;
   const results = await Promise.all(ids.map(async (id) => { const h = cfg.hosts.find((x) => x.id === id); const screen = await lockHost(h, !!req.body.screen, String(req.body.image || '')); return { id, name: h.name, screen }; }));
   saveConfig(cfg);
