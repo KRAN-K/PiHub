@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.96
+- Fixed: a collapsed card next to an open one in the same row used to stretch to match the open card's height, leaving a big empty dark box under its title. Collapsed cards now sit at their own natural (compact) height regardless of what else is in that row.
+
 ## v2.95
 - Host cards now default to collapsed on every card that hasn't been explicitly expanded, instead of starting expanded until you collapsed one -- a fresh Pi Hub load (or a newly added device) now shows everything collapsed by default. Expanding a card still remembers that choice.
 - Collapsed cards now look like a proper compact row instead of a half-empty card: tighter padding, a hover highlight so it's clear the row is clickable, a bigger chevron, and the device-type/OS chip now stays visible when collapsed instead of disappearing (the "Locked" / "You are here" / "Last used" badges already did).

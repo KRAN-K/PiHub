@@ -193,7 +193,7 @@ header nav{min-width:118px}
 .hide{cursor:pointer;color:var(--dim);font-size:15px;padding:2px 6px;border-radius:6px;margin-left:2px}
 .hide:hover{color:#fff;background:#ffffff14}
 .tile.collapsed>:not(.htitle):not(.marks):not(.devtype){display:none}
-.tile.collapsed{gap:0;padding:9px 14px;transition:background .1s}
+.tile.collapsed{gap:0;padding:9px 14px;transition:background .1s;align-self:start}
 .tile.collapsed:hover{background:#1f232c}
 .tile.collapsed>.marks{margin:4px 0 0}
 .tile.collapsed>.devtype{margin:4px 0 0!important}
