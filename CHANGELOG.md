@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.13
+- Fixed the v3.12 TigerVNC download still failing ("corrupted and unreadable" when launched): the direct CDN link from SourceForge's best_release.json needs a browser User-Agent or it can hand back a mirror-picker web page saved with an .exe name instead of the real installer. Now downloads through SourceForge's own files/.../download redirect with a browser User-Agent, and checks the file is a real .exe (size + MZ header) before trying to run it, with a clear message instead of a confusing crash if it isn't.
+
 ## v3.12
 - Fixed PiScreen's Wi-Fi/Ethernet "Connect" failing every time with "No Windows download found in the latest release": TigerVNC's GitHub releases don't carry any Windows binaries at all (never have -- they publish to SourceForge instead), so the auto-download was always doomed to fail. It now pulls the Windows installer from SourceForge's own release-info endpoint, which actually has it.
 
