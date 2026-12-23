@@ -1,6 +1,13 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.08
+- PiScreen: its own version number now matches Pi Hub's (shown as "PiScreen v3.08" -- previously it had a separate 1.x counter that didn't line up with the Pi Hub release it shipped in).
+- PiScreen: added a "View password" button next to Reset password at the top of the window, so you can see what's currently saved in Pi Hub for this PC without going through Reset first.
+- PiScreen: you're now asked for your Pi Hub password at most once per run -- it's kept in memory (never written to disk) and reused automatically after that by View password, Reset password, and the Wi-Fi/Android device picker, instead of asking again each time.
+- PiScreen: the device picker now loads your Pi Hub devices automatically as soon as it opens (asking for your Pi Hub password first only if it isn't already cached), instead of requiring a separate password + Load click.
+- PiScreen: fixed a possible staleness bug in the self-install step -- it now compares the downloaded file's contents, not its timestamp, so a freshly downloaded build always replaces the installed one.
+
 ## v3.07
 - PiScreen's Wi-Fi and Android (scrcpy) buttons now open a picker: type your Pi Hub password, click "Load my devices from Pi Hub," and pick from the matching cards (Pi OS cards for Wi-Fi, Android cards for scrcpy) instead of typing an address from memory -- or still type one by hand if you'd rather. v1.6.
 

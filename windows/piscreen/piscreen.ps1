@@ -4,7 +4,10 @@
 # and auto-configures the direct-Ethernet link's IP address. Updates itself from the
 # latest PiScreen.exe published in the Pi Hub GitHub releases.
 $ErrorActionPreference = 'Continue'
-$PiScreenVersion = '1.6'
+# PiScreenVersion now tracks the Pi Hub release tag it shipped with (e.g. '3.08' = v3.08),
+# instead of its own separate 1.x numbering, so the number in the title bar always matches
+# what you see in Pi Hub's own changelog / release list.
+$PiScreenVersion = '3.08'
 
 # ---------- self-elevate ----------
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -47,7 +50,13 @@ $InstalledExe = Join-Path $InstallDir 'PiScreen.exe'
 $OriginalExe = if ($args.Count -gt 0) { $args[0] } else { $null }
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 if ($OriginalExe -and (Test-Path $OriginalExe) -and $OriginalExe -ne $InstalledExe) {
-  $needCopy = (-not (Test-Path $InstalledExe)) -or ((Get-Item $OriginalExe).LastWriteTime -gt (Get-Item $InstalledExe).LastWriteTime)
+  # Compare by content hash, not by timestamp -- a freshly downloaded file's modified time
+  # isn't reliably newer than what's already installed, which could otherwise leave an old
+  # build running silently even after a new one was downloaded.
+  $needCopy = $true
+  if (Test-Path $InstalledExe) {
+    try { $needCopy = (Get-FileHash $OriginalExe -Algorithm SHA256).Hash -ne (Get-FileHash $InstalledExe -Algorithm SHA256).Hash } catch { $needCopy = $true }
+  }
   if ($needCopy) { Copy-Item -LiteralPath $OriginalExe -Destination $InstalledExe -Force -ErrorAction SilentlyContinue }
 }
 $Marker = Join-Path $InstallDir '.shortcuts-made'
@@ -92,10 +101,83 @@ function Test-Port($addr, $port) {
   } catch { return $false }
 }
 
+# ---------- Pi Hub sign-in, shared and cached for the life of this run ----------
+# You're asked for your Pi Hub password at most once per time you run PiScreen; after that,
+# the session token is kept in memory (never written to disk) and reused automatically by
+# the device picker, "View password" and "Reset password".
+$script:HubToken = $null
+
+function Show-PasswordPrompt($Title) {
+  $dlg = New-Object Windows.Forms.Form
+  $dlg.Text = $Title
+  $dlg.Size = New-Object Drawing.Size(360, 160)
+  $dlg.FormBorderStyle = 'FixedDialog'; $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false
+  $dlg.StartPosition = 'CenterScreen'
+  $dlg.BackColor = $cBg; $dlg.ForeColor = $cText; $dlg.Font = $font
+  $dlg.Add_Shown({ Enable-DarkTitleBar $dlg })
+
+  $lbl = New-Object Windows.Forms.Label
+  $lbl.Text = $Title
+  $lbl.Location = New-Object Drawing.Point(15, 15); $lbl.Size = New-Object Drawing.Size(320, 40)
+  $dlg.Controls.Add($lbl)
+  $pw = New-Object Windows.Forms.TextBox
+  $pw.Location = New-Object Drawing.Point(15, 55); $pw.Size = New-Object Drawing.Size(250, 24)
+  $pw.PasswordChar = '*'
+  $dlg.Controls.Add($pw)
+  $show = New-Object Windows.Forms.Button
+  $show.Text = 'Show'; $show.Location = New-Object Drawing.Point(270, 54); $show.Size = New-Object Drawing.Size(65, 25)
+  Style-Button $show
+  $show.Add_Click({ $pw.PasswordChar = if ($pw.PasswordChar -eq '*') { [char]0 } else { '*' } })
+  $dlg.Controls.Add($show)
+
+  $result = @{ Val = $null }
+  $btnOk = New-Object Windows.Forms.Button
+  $btnOk.Text = 'OK'; $btnOk.Location = New-Object Drawing.Point(140, 90); $btnOk.Size = New-Object Drawing.Size(95, 30)
+  Style-Button $btnOk
+  $btnOk.Add_Click({ $result.Val = $pw.Text; $dlg.Close() })
+  $dlg.Controls.Add($btnOk)
+  $btnCancel = New-Object Windows.Forms.Button
+  $btnCancel.Text = 'Cancel'; $btnCancel.Location = New-Object Drawing.Point(240, 90); $btnCancel.Size = New-Object Drawing.Size(95, 30)
+  Style-Button $btnCancel
+  $btnCancel.Add_Click({ $dlg.Close() })
+  $dlg.Controls.Add($btnCancel)
+  $pw.Add_KeyDown({ if ($_.KeyCode -eq 'Enter') { $result.Val = $pw.Text; $dlg.Close() } })
+
+  $dlg.ShowDialog($form) | Out-Null
+  return $result.Val
+}
+
+function Get-HubToken {
+  if ($script:HubToken) { return $script:HubToken }
+  $p = Show-PasswordPrompt 'Pi Hub password (used once per run of PiScreen):'
+  if (-not $p) { return $null }
+  try {
+    $login = Invoke-RestMethod "$Hub/api/login" -Method Post -ContentType 'application/json' -Body (@{ password = $p } | ConvertTo-Json) -TimeoutSec 20
+    $script:HubToken = $login.token
+    return $script:HubToken
+  } catch {
+    [Windows.Forms.MessageBox]::Show("Pi Hub login failed: $($_.Exception.Message)", 'PiScreen') | Out-Null
+    return $null
+  }
+}
+# Call after a Pi Hub API call fails, passing the error message -- clears the cached token so
+# the next attempt asks again, in case it expired or the password was wrong.
+function Clear-HubTokenIfAuthError($msg) {
+  if ($msg -match '401|Unauthorized') { $script:HubToken = $null }
+}
+function Get-ThisPCHubCard($Headers) {
+  $ip = (tailscale ip -4 | Select-Object -First 1)
+  if (-not $ip) { throw 'Could not get this PC''s Tailscale address.' }
+  $all = Invoke-RestMethod "$Hub/api/hosts" -Headers $Headers -TimeoutSec 20
+  $card = $all | Where-Object { $_.host -eq $ip } | Select-Object -First 1
+  if (-not $card) { throw "No card in Pi Hub has the address $ip." }
+  return $card
+}
+
 # ---------- the window ----------
 $form = New-Object Windows.Forms.Form
 $form.Text = "PiScreen v$PiScreenVersion"
-$form.Size = New-Object Drawing.Size(420, 470)
+$form.Size = New-Object Drawing.Size(460, 470)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -116,7 +198,7 @@ function New-Section($title, $y) {
   $box = New-Object Windows.Forms.GroupBox
   $box.Text = $title
   $box.Location = New-Object Drawing.Point(12, $y)
-  $box.Size = New-Object Drawing.Size(380, 70)
+  $box.Size = New-Object Drawing.Size(420, 70)
   $box.ForeColor = $cText
   $box.BackColor = $cBg
   $form.Controls.Add($box)
@@ -131,15 +213,22 @@ function Style-Button($b) {
 
 $lblUser = New-Object Windows.Forms.Label
 $lblUser.Text = "Signed in as: $env:USERNAME"
-$lblUser.Location = New-Object Drawing.Point(15, 12)
-$lblUser.Size = New-Object Drawing.Size(255, 24)
+$lblUser.Location = New-Object Drawing.Point(15, 14)
+$lblUser.Size = New-Object Drawing.Size(165, 24)
 $lblUser.ForeColor = $cText
 $lblUser.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold)
 $form.Controls.Add($lblUser)
 
+$btnView = New-Object Windows.Forms.Button
+$btnView.Text = 'View password'
+$btnView.Location = New-Object Drawing.Point(185, 8)
+$btnView.Size = New-Object Drawing.Size(130, 28)
+Style-Button $btnView
+$form.Controls.Add($btnView)
+
 $btnResetPw = New-Object Windows.Forms.Button
 $btnResetPw.Text = 'Reset password'
-$btnResetPw.Location = New-Object Drawing.Point(270, 8)
+$btnResetPw.Location = New-Object Drawing.Point(320, 8)
 $btnResetPw.Size = New-Object Drawing.Size(125, 28)
 Style-Button $btnResetPw
 $form.Controls.Add($btnResetPw)
@@ -155,7 +244,7 @@ $piBox.Controls.Add($btnWifi)
 $btnEth = New-Object Windows.Forms.Button
 $btnEth.Text = 'Direct Ethernet'
 $btnEth.Location = New-Object Drawing.Point(195, 25)
-$btnEth.Size = New-Object Drawing.Size(165, 32)
+$btnEth.Size = New-Object Drawing.Size(205, 32)
 Style-Button $btnEth
 $piBox.Controls.Add($btnEth)
 
@@ -163,13 +252,13 @@ $andBox = New-Section 'Android' 128
 $btnScrcpy = New-Object Windows.Forms.Button
 $btnScrcpy.Text = 'View screen (scrcpy)'
 $btnScrcpy.Location = New-Object Drawing.Point(15, 25)
-$btnScrcpy.Size = New-Object Drawing.Size(345, 32)
+$btnScrcpy.Size = New-Object Drawing.Size(385, 32)
 Style-Button $btnScrcpy
 $andBox.Controls.Add($btnScrcpy)
 
 $statusBox = New-Object Windows.Forms.Label
 $statusBox.Location = New-Object Drawing.Point(15, 213)
-$statusBox.Size = New-Object Drawing.Size(380, 130)
+$statusBox.Size = New-Object Drawing.Size(420, 130)
 $statusBox.Text = 'Ready.'
 $statusBox.ForeColor = $cText
 $form.Controls.Add($statusBox)
@@ -177,21 +266,21 @@ $form.Controls.Add($statusBox)
 $btnForget = New-Object Windows.Forms.Button
 $btnForget.Text = 'Forget saved'
 $btnForget.Location = New-Object Drawing.Point(15, 378)
-$btnForget.Size = New-Object Drawing.Size(120, 30)
+$btnForget.Size = New-Object Drawing.Size(130, 30)
 Style-Button $btnForget
 $form.Controls.Add($btnForget)
 
 $btnUpdate = New-Object Windows.Forms.Button
 $btnUpdate.Text = 'Check for update'
-$btnUpdate.Location = New-Object Drawing.Point(145, 378)
-$btnUpdate.Size = New-Object Drawing.Size(150, 30)
+$btnUpdate.Location = New-Object Drawing.Point(155, 378)
+$btnUpdate.Size = New-Object Drawing.Size(170, 30)
 Style-Button $btnUpdate
 $form.Controls.Add($btnUpdate)
 
 $btnClose = New-Object Windows.Forms.Button
 $btnClose.Text = 'Close'
-$btnClose.Location = New-Object Drawing.Point(300, 378)
-$btnClose.Size = New-Object Drawing.Size(95, 30)
+$btnClose.Location = New-Object Drawing.Point(335, 378)
+$btnClose.Size = New-Object Drawing.Size(105, 30)
 Style-Button $btnClose
 $btnClose.Add_Click({ $form.Close() })
 $form.Controls.Add($btnClose)
@@ -293,71 +382,70 @@ function Connect-Vnc($addr) {
 function Show-HostPicker($OsFilter, $Title, $IniKey) {
   $dlg = New-Object Windows.Forms.Form
   $dlg.Text = $Title
-  $dlg.Size = New-Object Drawing.Size(380, 440)
+  $dlg.Size = New-Object Drawing.Size(380, 400)
   $dlg.FormBorderStyle = 'FixedDialog'; $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false
   $dlg.StartPosition = 'CenterParent'
   $dlg.BackColor = $cBg; $dlg.ForeColor = $cText; $dlg.Font = $font
   $dlg.Add_Shown({ Enable-DarkTitleBar $dlg })
 
-  $lblPw = New-Object Windows.Forms.Label
-  $lblPw.Text = 'Pi Hub password (to load your devices):'
-  $lblPw.Location = New-Object Drawing.Point(15, 15); $lblPw.Size = New-Object Drawing.Size(320, 20)
-  $dlg.Controls.Add($lblPw)
-  $pw = New-Object Windows.Forms.TextBox
-  $pw.Location = New-Object Drawing.Point(15, 37); $pw.Size = New-Object Drawing.Size(250, 24)
-  $pw.PasswordChar = '*'
-  $dlg.Controls.Add($pw)
-  $showPw = New-Object Windows.Forms.Button
-  $showPw.Text = 'Show'; $showPw.Location = New-Object Drawing.Point(270, 36); $showPw.Size = New-Object Drawing.Size(65, 25)
-  Style-Button $showPw
-  $showPw.Add_Click({ $pw.PasswordChar = if ($pw.PasswordChar -eq '*') { [char]0 } else { '*' } })
-  $dlg.Controls.Add($showPw)
+  $lblStatus = New-Object Windows.Forms.Label
+  $lblStatus.Text = 'Loading your devices from Pi Hub...'
+  $lblStatus.Location = New-Object Drawing.Point(15, 15); $lblStatus.Size = New-Object Drawing.Size(320, 40)
+  $dlg.Controls.Add($lblStatus)
 
-  $btnLoad = New-Object Windows.Forms.Button
-  $btnLoad.Text = 'Load my devices from Pi Hub'
-  $btnLoad.Location = New-Object Drawing.Point(15, 70); $btnLoad.Size = New-Object Drawing.Size(320, 28)
-  Style-Button $btnLoad
-  $dlg.Controls.Add($btnLoad)
+  $btnReload = New-Object Windows.Forms.Button
+  $btnReload.Text = 'Reload'
+  $btnReload.Location = New-Object Drawing.Point(15, 58); $btnReload.Size = New-Object Drawing.Size(320, 26)
+  Style-Button $btnReload
+  $dlg.Controls.Add($btnReload)
 
   $list = New-Object Windows.Forms.ListBox
-  $list.Location = New-Object Drawing.Point(15, 105); $list.Size = New-Object Drawing.Size(320, 200)
+  $list.Location = New-Object Drawing.Point(15, 90); $list.Size = New-Object Drawing.Size(320, 200)
   $list.BackColor = $cPanel; $list.ForeColor = $cText; $list.BorderStyle = 'FixedSingle'
   $dlg.Controls.Add($list)
 
   $lblManual = New-Object Windows.Forms.Label
   $lblManual.Text = 'Address to connect to (pick above, or type one):'
-  $lblManual.Location = New-Object Drawing.Point(15, 312); $lblManual.Size = New-Object Drawing.Size(320, 20)
+  $lblManual.Location = New-Object Drawing.Point(15, 297); $lblManual.Size = New-Object Drawing.Size(320, 20)
   $dlg.Controls.Add($lblManual)
   $manual = New-Object Windows.Forms.TextBox
-  $manual.Location = New-Object Drawing.Point(15, 334); $manual.Size = New-Object Drawing.Size(320, 24)
+  $manual.Location = New-Object Drawing.Point(15, 319); $manual.Size = New-Object Drawing.Size(320, 24)
   if ($ini[$IniKey]) { $manual.Text = $ini[$IniKey] }
   $dlg.Controls.Add($manual)
 
   $btnOk = New-Object Windows.Forms.Button
-  $btnOk.Text = 'Connect'; $btnOk.Location = New-Object Drawing.Point(140, 375); $btnOk.Size = New-Object Drawing.Size(95, 30)
+  $btnOk.Text = 'Connect'; $btnOk.Location = New-Object Drawing.Point(140, 360); $btnOk.Size = New-Object Drawing.Size(95, 30)
   Style-Button $btnOk
   $dlg.Controls.Add($btnOk)
   $btnCancel = New-Object Windows.Forms.Button
-  $btnCancel.Text = 'Cancel'; $btnCancel.Location = New-Object Drawing.Point(240, 375); $btnCancel.Size = New-Object Drawing.Size(95, 30)
+  $btnCancel.Text = 'Cancel'; $btnCancel.Location = New-Object Drawing.Point(240, 360); $btnCancel.Size = New-Object Drawing.Size(95, 30)
   Style-Button $btnCancel
   $btnCancel.Add_Click({ $dlg.Close() })
   $dlg.Controls.Add($btnCancel)
 
   $picked = @{ Hosts = @() }
-  $btnLoad.Add_Click({
+  $load = {
     $list.Items.Clear()
+    $lblStatus.ForeColor = $cText; $lblStatus.Text = 'Loading your devices from Pi Hub...'; $lblStatus.Refresh()
+    $token = Get-HubToken
+    if (-not $token) { $lblStatus.ForeColor = $cWarn; $lblStatus.Text = "Cancelled -- you can still type an address below, or click Reload to try again."; return }
     try {
-      if (-not $pw.Text) { throw 'Type your Pi Hub password first.' }
-      $login = Invoke-RestMethod "$Hub/api/login" -Method Post -ContentType 'application/json' -Body (@{ password = $pw.Text } | ConvertTo-Json) -TimeoutSec 20
-      $headers = @{ Authorization = "Bearer $($login.token)" }
+      $headers = @{ Authorization = "Bearer $token" }
       $all = Invoke-RestMethod "$Hub/api/hosts" -Headers $headers -TimeoutSec 20
       $picked.Hosts = @($all | Where-Object { -not $OsFilter -or $_.os -eq $OsFilter })
-      if (-not $picked.Hosts) { [Windows.Forms.MessageBox]::Show('No matching devices are in Pi Hub yet.', 'PiScreen') | Out-Null; return }
+      if (-not $picked.Hosts) {
+        $lblStatus.ForeColor = $cWarn; $lblStatus.Text = 'No matching devices are in Pi Hub yet -- type an address below.'
+        return
+      }
+      $lblStatus.ForeColor = $cOk; $lblStatus.Text = "$($picked.Hosts.Count) device(s) found -- pick one, or type an address below."
       foreach ($hh in $picked.Hosts) { $list.Items.Add("$($hh.name)  --  $($hh.host)") | Out-Null }
     } catch {
-      [Windows.Forms.MessageBox]::Show("Could not load devices: $($_.Exception.Message)", 'PiScreen') | Out-Null
+      Clear-HubTokenIfAuthError $_.Exception.Message
+      $lblStatus.ForeColor = $cErr; $lblStatus.Text = "Could not load devices: $($_.Exception.Message)"
     }
-  })
+  }
+  $btnReload.Add_Click($load)
+  $dlg.Add_Shown($load)
   $list.Add_SelectedIndexChanged({
     if ($list.SelectedIndex -ge 0 -and $list.SelectedIndex -lt $picked.Hosts.Count) { $manual.Text = $picked.Hosts[$list.SelectedIndex].host }
   })
@@ -433,7 +521,7 @@ $form.Add_Shown({ Invoke-UpdateCheck $true })
 function Show-ResetPassword {
   $dlg = New-Object Windows.Forms.Form
   $dlg.Text = 'Reset password'
-  $dlg.Size = New-Object Drawing.Size(360, 370)
+  $dlg.Size = New-Object Drawing.Size(360, 300)
   $dlg.FormBorderStyle = 'FixedDialog'
   $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false
   $dlg.StartPosition = 'CenterParent'
@@ -461,64 +549,24 @@ function Show-ResetPassword {
   $show1.Add_Click({ $pw1.PasswordChar = if ($pw1.PasswordChar -eq '*') { [char]0 } else { '*' } })
   $dlg.Controls.Add($show1)
 
-  $lbl3 = New-Object Windows.Forms.Label
-  $lbl3.Text = 'Pi Hub password (optional -- also saves it onto this card):'
-  $lbl3.Location = New-Object Drawing.Point(15, 105); $lbl3.Size = New-Object Drawing.Size(320, 32)
-  $dlg.Controls.Add($lbl3)
-  $pw2 = New-Object Windows.Forms.TextBox
-  $pw2.Location = New-Object Drawing.Point(15, 140); $pw2.Size = New-Object Drawing.Size(250, 24)
-  $pw2.PasswordChar = '*'
-  $dlg.Controls.Add($pw2)
-  $show2 = New-Object Windows.Forms.Button
-  $show2.Text = 'Show'; $show2.Location = New-Object Drawing.Point(270, 139); $show2.Size = New-Object Drawing.Size(65, 25)
-  Style-Button $show2
-  $show2.Add_Click({ $pw2.PasswordChar = if ($pw2.PasswordChar -eq '*') { [char]0 } else { '*' } })
-  $dlg.Controls.Add($show2)
-
-  $btnView = New-Object Windows.Forms.Button
-  $btnView.Text = 'View saved password (needs Pi Hub password above)'
-  $btnView.Location = New-Object Drawing.Point(15, 172); $btnView.Size = New-Object Drawing.Size(320, 28)
-  Style-Button $btnView
-  $dlg.Controls.Add($btnView)
-
-  $savedBox = New-Object Windows.Forms.Label
-  $savedBox.Location = New-Object Drawing.Point(15, 205); $savedBox.Size = New-Object Drawing.Size(320, 30)
-  $savedBox.Font = New-Object Drawing.Font('Consolas', 9)
-  $dlg.Controls.Add($savedBox)
+  $lblNote = New-Object Windows.Forms.Label
+  $lblNote.Text = "Also saves the new password onto this PC's Pi Hub card. Need to see what's there first? Use View password on the main window."
+  $lblNote.Location = New-Object Drawing.Point(15, 105); $lblNote.Size = New-Object Drawing.Size(320, 36)
+  $dlg.Controls.Add($lblNote)
 
   $result = New-Object Windows.Forms.Label
-  $result.Location = New-Object Drawing.Point(15, 245); $result.Size = New-Object Drawing.Size(320, 40)
+  $result.Location = New-Object Drawing.Point(15, 150); $result.Size = New-Object Drawing.Size(320, 60)
   $dlg.Controls.Add($result)
 
   $btnSet = New-Object Windows.Forms.Button
-  $btnSet.Text = 'Set'; $btnSet.Location = New-Object Drawing.Point(140, 295); $btnSet.Size = New-Object Drawing.Size(95, 30)
+  $btnSet.Text = 'Set'; $btnSet.Location = New-Object Drawing.Point(140, 225); $btnSet.Size = New-Object Drawing.Size(95, 30)
   Style-Button $btnSet
   $dlg.Controls.Add($btnSet)
   $btnCancel = New-Object Windows.Forms.Button
-  $btnCancel.Text = 'Close'; $btnCancel.Location = New-Object Drawing.Point(240, 295); $btnCancel.Size = New-Object Drawing.Size(95, 30)
+  $btnCancel.Text = 'Close'; $btnCancel.Location = New-Object Drawing.Point(240, 225); $btnCancel.Size = New-Object Drawing.Size(95, 30)
   Style-Button $btnCancel
   $btnCancel.Add_Click({ $dlg.Close() })
   $dlg.Controls.Add($btnCancel)
-
-  $btnView.Add_Click({
-    if (-not $pw2.Text) { $savedBox.ForeColor = $cErr; $savedBox.Text = 'Type your Pi Hub password above first.'; return }
-    $savedBox.ForeColor = $cText; $savedBox.Text = 'Looking it up...'; $savedBox.Refresh(); [Windows.Forms.Application]::DoEvents()
-    try {
-      $ip = (tailscale ip -4 | Select-Object -First 1)
-      if (-not $ip) { throw 'Could not get this PC''s Tailscale address.' }
-      $login = Invoke-RestMethod "$Hub/api/login" -Method Post -ContentType 'application/json' -Body (@{ password = $pw2.Text } | ConvertTo-Json) -TimeoutSec 20
-      $headers = @{ Authorization = "Bearer $($login.token)" }
-      $hosts = Invoke-RestMethod "$Hub/api/hosts" -Headers $headers -TimeoutSec 20
-      $card = $hosts | Where-Object { $_.host -eq $ip } | Select-Object -First 1
-      if (-not $card) { throw "No card in Pi Hub has the address $ip." }
-      $saved = Invoke-RestMethod "$Hub/api/hosts/$($card.id)/reveal" -Headers $headers -TimeoutSec 20
-      $savedBox.ForeColor = $cOk
-      $savedBox.Text = "Saved in Pi Hub -- user: $($saved.username)  password: $($saved.password)"
-    } catch {
-      $savedBox.ForeColor = $cErr
-      $savedBox.Text = "Could not retrieve it: $($_.Exception.Message)"
-    }
-  })
 
   $btnSet.Add_Click({
     $newPass = $pw1.Text
@@ -533,28 +581,42 @@ function Show-ResetPassword {
     New-Item -ItemType Directory -Force -Path $Work | Out-Null
     "Windows username: $user`nWindows password: $newPass`nSet on: $(Get-Date)" | Set-Content -Path (Join-Path $Work 'pihub-login.txt')
     $result.ForeColor = $cOk; $result.Text = "Done -- $user's Windows password is changed."
-    if ($pw2.Text) {
+    $token = Get-HubToken
+    if (-not $token) {
+      $result.Text += "`n(Not saved to Pi Hub -- no Pi Hub login.)"
+    } else {
       try {
-        $ip = (tailscale ip -4 | Select-Object -First 1)
-        if (-not $ip) { throw 'Could not get this PC''s Tailscale address.' }
-        $login = Invoke-RestMethod "$Hub/api/login" -Method Post -ContentType 'application/json' -Body (@{ password = $pw2.Text } | ConvertTo-Json) -TimeoutSec 20
-        $headers = @{ Authorization = "Bearer $($login.token)" }
-        $hosts = Invoke-RestMethod "$Hub/api/hosts" -Headers $headers -TimeoutSec 20
-        $card = $hosts | Where-Object { $_.host -eq $ip } | Select-Object -First 1
-        if (-not $card) { throw "No card in Pi Hub has the address $ip." }
+        $headers = @{ Authorization = "Bearer $token" }
+        $card = Get-ThisPCHubCard $headers
         $saveBody = @{ id = $card.id; host = $card.host; name = $card.name; os = 'windows'; sshPort = $card.sshPort; vncPort = $card.vncPort; username = $user; authType = 'password'; secret = $newPass } | ConvertTo-Json
         Invoke-RestMethod "$Hub/api/hosts" -Method Post -Headers $headers -ContentType 'application/json' -Body $saveBody -TimeoutSec 20 | Out-Null
-        $result.Text = "Done -- changed on this PC, and saved onto '$($card.name)' in Pi Hub."
+        $result.Text += "`nAlso saved onto '$($card.name)' in Pi Hub."
       } catch {
+        Clear-HubTokenIfAuthError $_.Exception.Message
         $result.ForeColor = $cWarn
-        $result.Text = "Windows password changed, but could not save it into Pi Hub: $($_.Exception.Message)"
+        $result.Text += "`nCould not save it into Pi Hub: $($_.Exception.Message)"
       }
     }
-    $pw1.Clear(); $pw2.Clear()
+    $pw1.Clear()
   })
 
   $dlg.ShowDialog($form) | Out-Null
 }
+function Show-CurrentPassword {
+  Set-Status 'Looking up the saved password...'
+  $token = Get-HubToken
+  if (-not $token) { Set-Status 'Cancelled.'; return }
+  try {
+    $headers = @{ Authorization = "Bearer $token" }
+    $card = Get-ThisPCHubCard $headers
+    $saved = Invoke-RestMethod "$Hub/api/hosts/$($card.id)/reveal" -Headers $headers -TimeoutSec 20
+    Set-Status "Saved in Pi Hub for '$($card.name)' -- user: $($saved.username)  password: $($saved.password)" $cOk
+  } catch {
+    Clear-HubTokenIfAuthError $_.Exception.Message
+    Set-Status "Could not retrieve it: $($_.Exception.Message)" $cErr
+  }
+}
+$btnView.Add_Click({ Show-CurrentPassword })
 $btnResetPw.Add_Click({ Show-ResetPassword })
 
 [Windows.Forms.Application]::Run($form)
