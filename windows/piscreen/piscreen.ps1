@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Continue'
 # PiScreenVersion now tracks the Pi Hub release tag it shipped with (e.g. '3.08' = v3.08),
 # instead of its own separate 1.x numbering, so the number in the title bar always matches
 # what you see in Pi Hub's own changelog / release list.
-$PiScreenVersion = '3.11'
+$PiScreenVersion = '3.12'
 
 # ---------- self-elevate ----------
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -295,12 +295,14 @@ function Get-VncViewer {
   }
   Set-Status 'No VNC viewer yet -- downloading TigerVNC Viewer...'
   try {
-    $rel = Invoke-RestMethod 'https://api.github.com/repos/TigerVNC/tigervnc/releases/latest' -Headers @{ 'User-Agent' = 'piscreen' }
-    $asset = $rel.assets | Where-Object { $_.name -match '^vncviewer64.*\.exe$|^tigervnc64.*\.exe$' } | Select-Object -First 1
-    if (-not $asset) { $asset = $rel.assets | Where-Object { $_.name -match '\.exe$' } | Select-Object -First 1 }
-    if (-not $asset) { throw 'No Windows download found in the latest release.' }
-    $out = Join-Path $Work $asset.name
-    Invoke-WebRequest $asset.browser_download_url -OutFile $out -UseBasicParsing
+    # TigerVNC's GitHub releases carry no Windows binaries at all (source only) -- the actual
+    # installers are published on SourceForge. Its best_release.json gives a direct, versioned
+    # link to the current Windows installer.
+    $rel = Invoke-RestMethod 'https://sourceforge.net/projects/tigervnc/best_release.json' -Headers @{ 'User-Agent' = 'piscreen' } -TimeoutSec 20
+    $win = $rel.platform_releases.windows
+    if (-not $win -or -not $win.url) { throw 'No Windows download found on SourceForge.' }
+    $out = Join-Path $Work (Split-Path $win.filename -Leaf)
+    Invoke-WebRequest $win.url -OutFile $out -UseBasicParsing
     Set-Status "Downloaded. Opening the installer -- click through it once (defaults are fine)..."
     Start-Process $out -Wait
     foreach ($p in @("$env:ProgramFiles\TigerVNC\vncviewer.exe", "${env:ProgramFiles(x86)}\TigerVNC\vncviewer.exe")) {
