@@ -377,16 +377,20 @@ $('#addDevice').addEventListener('click', () => { const p = ask('Add a new devic
   'Android on a Pi (KonstaKANG build), in Termux:\ncurl -fsSL ' + INSTALL_BASE + '/pihub-android.sh | bash\n\n' +
   'Windows without the "protected your PC" warning: open PowerShell and paste this one line (the downloaded .exe is unsigned, so Windows warns about it):\nirm ' + 'https://raw.githubusercontent.com/KRAN-K/PiHub/main/windows/install.ps1 -OutFile "$env:TEMP\\pihub-install.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\\pihub-install.ps1"\n\n' +
   'After it appears, tap Edit and save the password to see its temperature and memory.\n\nOr download an installer to copy onto the new device:');
-  const dl = (file, label) => el('a', { className: 'dl', href: '/install/' + file, download: file, textContent: label });
+  // The three .exe files are named with their version on GitHub (e.g. PiScreen-v3.10.exe) and
+  // served by a redirect, so for those the `download` attribute is left empty -- an explicit
+  // name here would force the browser to save it under this stale generic name instead of the
+  // actual versioned one it gets redirected to.
+  const dl = (file, label, name) => el('a', { className: 'dl', href: '/install/' + file, download: name === undefined ? file : name, textContent: label });
   $('#dlgForm').insertBefore(el('div', { className: 'dls' },
     dl('Install-PiHub.desktop', '⬇ Pi OS: Install-PiHub.desktop (double-click)'),
     dl('pihub-pi.sh', '⬇ Pi OS: pihub-pi.sh'),
     dl('pihub-android.sh', '⬇ Android (Termux): pihub-android.sh'),
-    dl('PiHub-Setup.exe', '⬇ Windows PC: PiHub-Setup.exe'),
+    dl('PiHub-Setup.exe', '⬇ Windows PC: PiHub-Setup.exe', ''),
     dl('PiHub.apk', '⬇ Android phone/tablet: Pi Hub app (APK)'),
     dl('PiHub-FixSSH.apk', '⬇ Android box: Fix SSH app (one tap, needs root)'),
     dl('pihub-fix-ssh-widget.sh', '⬇ Android box: Fix SSH home-screen shortcut script'),
-    dl('PiScreen.exe', '⬇ Windows PC: PiScreen.exe (view/control a Pi over Wi-Fi or Ethernet)')), $('#dlgForm .btns'));
+    dl('PiScreen.exe', '⬇ Windows PC: PiScreen.exe (view/control a Pi over Wi-Fi or Ethernet)', '')), $('#dlgForm .btns'));
   $('#dlgForm').insertBefore(copyBox(FIX_SSH_WIDGET_SCRIPT, '📋 Copy the shortcut script instead'), $('#dlgForm .btns'));
   addDeviceSetup();
   addAutoJoin();
@@ -1030,7 +1034,7 @@ function setPassword(h) {
     ...(h.os === 'windows' || h.os === 'pi' ? [el('p', { className: 'dim', style: 'font-size:12px;margin:2px 0 0' },
       "Don't know any working password at all? ",
       h.os === 'windows'
-        ? el('a', { className: 'dl', href: '/install/PiHub-FixLogin.exe', download: 'PiHub-FixLogin.exe', textContent: 'PiHub-FixLogin.exe' })
+        ? el('a', { className: 'dl', href: '/install/PiHub-FixLogin.exe', download: '', textContent: 'PiHub-FixLogin.exe' })
         : el('a', { className: 'dl', href: '/install/pihub-fixlogin.sh', download: 'pihub-fixlogin.sh', textContent: 'pihub-fixlogin.sh' }),
       ' runs on the device itself (you need to be signed in there as an admin) to set a brand new one and save it here automatically.')] : []),
   );

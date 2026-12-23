@@ -43,10 +43,13 @@ jobs:
         run: (cd extension && zip -qr ../PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip .)
       - run: gradle assembleDebug
         working-directory: android
-      - name: Name the APKs with their version
+      - name: Name the APKs and Windows exes with their version
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk PiHub-v${{ steps.ver.outputs.v }}.apk
           cp android/fixssh/build/outputs/apk/debug/fixssh-debug.apk PiHub-FixSSH-v${{ steps.ver.outputs.v }}.apk
+          cp PiHub-Setup.exe PiHub-Setup-v${{ steps.ver.outputs.v }}.exe
+          cp PiHub-FixLogin.exe PiHub-FixLogin-v${{ steps.ver.outputs.v }}.exe
+          cp PiScreen.exe PiScreen-v${{ steps.ver.outputs.v }}.exe
       - uses: actions/upload-artifact@v4
         with:
           name: PiHub-v${{ steps.ver.outputs.v }}-apk
@@ -61,8 +64,9 @@ jobs:
           TAG=v${{ steps.ver.outputs.v }}
           FILE=PiHub-$TAG.apk
           FIXFILE=PiHub-FixSSH-$TAG.apk
+          EXES="PiHub-Setup-$TAG.exe PiHub-FixLogin-$TAG.exe PiScreen-$TAG.exe"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$FILE" "$FIXFILE" install/Install-PiHub.desktop PiHub-Setup.exe PiHub-FixLogin.exe PiScreen.exe PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip --clobber
+            gh release upload "$TAG" "$FILE" "$FIXFILE" install/Install-PiHub.desktop $EXES PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip --clobber
           else
-            gh release create "$TAG" "$FILE" "$FIXFILE" install/Install-PiHub.desktop PiHub-Setup.exe PiHub-FixLogin.exe PiScreen.exe PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip --title "Pi Hub $TAG" --notes "Pi Hub $TAG. Built from commit ${{ github.sha }}. See CHANGELOG.md."
+            gh release create "$TAG" "$FILE" "$FIXFILE" install/Install-PiHub.desktop $EXES PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip --title "Pi Hub $TAG" --notes "Pi Hub $TAG. Built from commit ${{ github.sha }}. See CHANGELOG.md."
           fi

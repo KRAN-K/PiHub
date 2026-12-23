@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Continue'
 # PiScreenVersion now tracks the Pi Hub release tag it shipped with (e.g. '3.08' = v3.08),
 # instead of its own separate 1.x numbering, so the number in the title bar always matches
 # what you see in Pi Hub's own changelog / release list.
-$PiScreenVersion = '3.09'
+$PiScreenVersion = '3.10'
 
 # ---------- self-elevate ----------
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -494,7 +494,7 @@ function Invoke-UpdateCheck($Silent) {
   if (-not $Silent) { Set-Status 'Checking GitHub for a newer PiScreen...' }
   try {
     $rel = Invoke-RestMethod 'https://api.github.com/repos/KRAN-K/PiHub/releases/latest' -Headers @{ 'User-Agent' = 'piscreen' } -TimeoutSec 15
-    $asset = $rel.assets | Where-Object { $_.name -eq 'PiScreen.exe' } | Select-Object -First 1
+    $asset = $rel.assets | Where-Object { $_.name -like 'PiScreen*.exe' } | Select-Object -First 1
     if (-not $asset) { if (-not $Silent) { Set-Status 'No PiScreen.exe in the latest release.' $cErr }; return }
     if ((Test-Path $InstalledExe) -and $asset.size -eq (Get-Item $InstalledExe).Length) {
       if (-not $Silent) { Set-Status "You're already on the latest published build ($($rel.tag_name))." $cOk }

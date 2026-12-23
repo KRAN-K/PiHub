@@ -1,6 +1,11 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.10
+- The three Windows downloads (PiHub-Setup.exe, PiHub-FixLogin.exe, PiScreen.exe) are now published with their version in the filename (e.g. PiScreen-v3.10.exe), same as the APKs. The `/install/...exe` links keep their old plain names so nothing breaks, but now look up the actual versioned asset in the latest release and redirect there, so the download you get is correctly named.
+- Fixed PiScreen's own "Check for update" (and the silent check on launch) to match the new versioned asset name instead of an exact "PiScreen.exe", which the previous rename would otherwise have broken.
+- Note: the "Could not load devices: ... 404 Not Found" some of you may have hit after the last update was the Pi Hub gateway itself running older code (it needs to pull this release, not just the Windows tools) -- see below.
+
 ## v3.09
 - PiScreen's device picker (Wi-Fi / Android buttons) no longer needs any Pi Hub login at all to list devices -- it hits a new public, no-auth `GET /api/public/hosts` (name/address/kind only, never a password) so it loads instantly every time, same as browsing the add-device screen in Pi Hub itself. Your Pi Hub password is still asked for, once per run at most, only when something sensitive is actually needed (View password / Reset password).
 - Also fixed older Pi cards with no "kind of device" set not showing up in the Wi-Fi picker -- they're now included there (just not in the Android picker) instead of being silently filtered out.

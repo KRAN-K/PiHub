@@ -456,9 +456,26 @@ app.post('/api/sftp/:sid/delete', auth, sftpAuth, (req, res) => {
 // The APK for this gateway's own version (no GitHub API call needed).
 app.get('/install/PiHub.apk', (_req, res) => res.redirect(`https://github.com/KRAN-K/PiHub/releases/download/v${VERSION}/PiHub-v${VERSION}.apk`));
 app.get('/install/PiHub-FixSSH.apk', (_req, res) => res.redirect(`https://github.com/KRAN-K/PiHub/releases/download/v${VERSION}/PiHub-FixSSH-v${VERSION}.apk`));
-app.get('/install/PiHub-Setup.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiHub-Setup.exe'));
-app.get('/install/PiHub-FixLogin.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiHub-FixLogin.exe'));
-app.get('/install/PiScreen.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiScreen.exe'));
+// These exes are named with their version in the GitHub release (e.g. PiScreen-v3.10.exe), same
+// as the APKs, so a download shows you which build you got. The exact versioned name changes
+// every release, so this looks it up at request time rather than guessing it from this Pi's own
+// (possibly outdated) version -- that mismatch is exactly what caused a 404 before this existed.
+async function redirectVersionedExe(prefix, res) {
+  try {
+    const r = await fetch('https://api.github.com/repos/KRAN-K/PiHub/releases/latest', {
+      headers: { 'User-Agent': 'PiHub self-hosted gateway (https://github.com/KRAN-K/PiHub)' }, signal: AbortSignal.timeout(8000),
+    });
+    const rel = await r.json();
+    const asset = (rel.assets || []).find((a) => a.name.startsWith(prefix) && a.name.endsWith('.exe'));
+    if (!asset) throw new Error('not found in latest release');
+    res.redirect(asset.browser_download_url);
+  } catch {
+    res.redirect(`https://github.com/KRAN-K/PiHub/releases/latest/download/${prefix}.exe`); // last-resort fallback to the old bare name
+  }
+}
+app.get('/install/PiHub-Setup.exe', (_req, res) => redirectVersionedExe('PiHub-Setup', res));
+app.get('/install/PiHub-FixLogin.exe', (_req, res) => redirectVersionedExe('PiHub-FixLogin', res));
+app.get('/install/PiScreen.exe', (_req, res) => redirectVersionedExe('PiScreen', res));
 
 // ---------- installer downloads (public scripts, no secrets) ----------
 const INSTALL_FILES = ['Install-PiHub.desktop', 'pihub-pi.sh', 'pihub-android.sh', 'pihub-fix-ssh-widget.sh', 'pihub-fixlogin.sh', 'pihub-android-kit.ps1', 'pihub-android-keyfix.ps1', 'Install-Android-Pi.cmd', 'Fix-Android-Key.cmd'];
