@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.16
+- Moved the device card's hide (✕) control out of the title strip -- where it sat right next to the collapse arrow and drag handle, an easy miss-click -- down into the row of action buttons as "🙈 Hide", and added a one-step confirm before it actually hides the card. (Hiding was always reversible from "Hidden devices" below the device list; it just wasn't easy to notice.)
+
 ## v3.15
 - Gave up fighting SourceForge for TigerVNC: its download site 403'd a scripted fetch from three different places (this build server, GitHub's own CI runners, and Doug's PC), so no User-Agent trick or re-hosting plan was ever going to be reliable. When no VNC viewer is found now, PiScreen opens TigerVNC's download page in your actual browser instead -- which isn't blocked -- so you can install it once, then click Connect again.
 

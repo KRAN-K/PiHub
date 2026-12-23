@@ -190,8 +190,6 @@ header nav{min-width:118px}
 .dot{width:10px;height:10px;border-radius:50%;background:#777;display:inline-block;flex:none}
 .dot.on{background:#2fbf71;box-shadow:0 0 6px #2fbf7188}.dot.off{background:#d6203b}
 .onl{font-size:12px;font-weight:600;color:var(--dim)}.onl.on{color:#2fbf71}.onl.off{color:#e0546a}
-.hide{cursor:pointer;color:var(--dim);font-size:15px;padding:2px 6px;border-radius:6px;margin-left:2px}
-.hide:hover{color:#fff;background:#ffffff14}
 .tile.collapsed>:not(.htitle):not(.marks):not(.devtype){display:none}
 .tile.collapsed{gap:0;padding:9px 14px;transition:background .1s;align-self:start;cursor:pointer}
 .tile.collapsed:hover{background:#1f232c}
@@ -219,7 +217,7 @@ button.sshhint:hover{background:#4a1520}
 .htitle{gap:6px}
 .htitle .hicon{width:34px;height:34px;font-size:20px}
 .htitle .chev{width:14px;flex:none}
-.htitle .hide,.htitle .grip{padding:4px 5px}
+.htitle .grip{padding:4px 5px}
 .tsline b{font-size:13px}
 .grid{grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
 @media (max-width:640px){.grid{grid-template-columns:1fr}}

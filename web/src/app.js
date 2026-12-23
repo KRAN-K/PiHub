@@ -847,8 +847,7 @@ async function refresh() {
         el('span', { className: 'hname' + (h.name.length > 12 ? ' long' : ''), title: h.name, textContent: h.name }),
         el('span', { className: 'dot', id: 'dot-' + h.id, title: 'Checking…' }),
         el('span', { className: 'hctl' },
-          el('span', { className: 'grip owner-only', title: 'Drag to reorder', textContent: '⠿' }),
-          el('span', { className: 'hide', title: 'Hide this card (bring it back from "Hidden devices" below)', textContent: '✕', onclick: async () => { try { await api(`/api/hosts/${h.id}/view`, { method: 'POST', body: { hidden: true } }); refresh(); } catch (e) { alert(e.message); } } }))),
+          el('span', { className: 'grip owner-only', title: 'Drag to reorder', textContent: '⠿' }))),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
       el('small', { className: 'devtype', id: 'ty-' + h.id }, ...devBadgeEls(h)),
@@ -870,6 +869,7 @@ async function refresh() {
         ...(h.os === 'android' ? [el('button', { className: 'applock', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) }, ...badgeKids(h))] : []),
         ...(h.os === 'android' ? [el('button', { id: 'apl-' + h.id, className: 'applock ' + appLockClass(h), title: appLockTitle(h), onclick: () => protectApp(h) }, ...appLockKids(h))] : []),
         el('button', { className: 'owner-only', textContent: '✏️ Edit', onclick: () => editHost(h) }),
+        el('button', { className: 'owner-only', textContent: '🙈 Hide', title: 'Hide this card (bring it back later from "Hidden devices" below the device list)', onclick: async () => { if (!confirm(`Hide "${h.name}"? You can bring it back from "Hidden devices" below the device list.`)) return; try { await api(`/api/hosts/${h.id}/view`, { method: 'POST', body: { hidden: true } }); refresh(); } catch (e) { alert(e.message); } } }),
       )));
   }
   const sl = $('#serviceList'); sl.replaceChildren();
