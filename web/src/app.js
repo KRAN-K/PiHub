@@ -1040,7 +1040,8 @@ function setPassword(h) {
     status.textContent = modeSelect.value === 'test' ? 'Testing the login…' : modeSelect.value === 'ask' ? 'Updating…' : 'Saving and testing the login…';
     const username = uInput.value.trim(), password = pInput.value;
     const base = { id: h.id, name: h.name, host: h.host, sshPort: h.sshPort, vncPort: h.vncPort, os: h.os, username };
-    const done = (ok_, text) => { status.style.color = ok_ ? 'var(--ok)' : '#ff6b81'; status.textContent = (ok_ ? '✓ ' : '✗ ') + text; };
+    let success = false;
+    const done = (ok_, text) => { success = ok_; status.style.color = ok_ ? 'var(--ok)' : '#ff6b81'; status.textContent = (ok_ ? '✓ ' : '✗ ') + text; };
     try {
       if (modeSelect.value === 'ask') {
         await api('/api/hosts', { method: 'POST', body: { ...base, authType: 'prompt' } });
@@ -1055,8 +1056,16 @@ function setPassword(h) {
         done(t.ok, t.ok ? 'Saved, and the login worked.' : 'Saved, but the login did not work: ' + t.reason + ' The password is still saved; tap 🔑 Password again to change it.');
       }
     } catch (e) { done(false, e.message); }
-    ok.type = 'button'; ok.textContent = 'Done'; ok.disabled = false; ok.onclick = () => dlg.close();
-    cancel.remove();
+    if (success) {
+      ok.type = 'button'; ok.textContent = 'Done'; ok.disabled = false; ok.onclick = () => dlg.close();
+      cancel.remove();
+    } else {
+      // Keep the dialog open so a wrong password can be fixed and tried again, instead of
+      // dumping back to the home screen -- that's what "Done" used to do here even on failure.
+      setBusy(false);
+      ok.textContent = 'Retry';
+      setTimeout(() => pInput.focus(), 50);
+    }
     refresh();
   };
   dlg.showModal();
@@ -1086,13 +1095,23 @@ function resetLogin(h) {
     e.preventDefault();
     for (const i of [pInput, ok, cancel]) i.disabled = true;
     status.style.color = 'var(--dim)'; status.textContent = 'Changing it on the device…';
+    let success = false;
     try {
       if (pInput.value.length < 4) throw new Error('Choose a password at least 4 characters long.');
       await api(`/api/hosts/${h.id}/resetpw`, { method: 'POST', body: { newPassword: pInput.value } });
       status.style.color = 'var(--ok)'; status.textContent = `✓ Done. ${h.name}'s password is changed, and saved here too.`;
+      success = true;
     } catch (err) { status.style.color = '#ff6b81'; status.textContent = '✗ ' + err.message; }
-    ok.type = 'button'; ok.textContent = 'Done'; ok.disabled = false; ok.onclick = () => dlg.close();
-    cancel.remove();
+    if (success) {
+      ok.type = 'button'; ok.textContent = 'Done'; ok.disabled = false; ok.onclick = () => dlg.close();
+      cancel.remove();
+    } else {
+      // Stay open so a wrong password or a one-off connection hiccup can be fixed and retried
+      // here, instead of closing back to the home screen.
+      for (const i of [pInput, ok, cancel]) i.disabled = false;
+      ok.textContent = 'Retry';
+      setTimeout(() => pInput.focus(), 50);
+    }
     refresh();
   };
   dlg.showModal();

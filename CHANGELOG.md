@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.03
+- Fixed: the 🔑 Password and 🔁 Reset login dialogs no longer dump you back to the home screen when the attempt fails. A failed attempt now shows Retry (fix the password and try again, right there) instead of only Done.
+
 ## v3.02
 - Improved: PiHub-FixLogin now shows the Windows username more prominently (boxed, in the window title, and repeated right before it closes), and always saves it to the local text file even if you choose not to reset the password.
 
