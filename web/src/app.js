@@ -833,11 +833,11 @@ async function refresh() {
     hl.append(el('div', {
       className: 'tile' + (h.collapsed !== false ? ' collapsed' : ''),
       // Clicking anywhere on a closed card opens it -- except the controls that already do
-      // their own thing (icon picker, drag grip, hide ✕; the chevron also toggles on its own).
+      // their own thing (icon picker, drag grip, move arrows; the chevron also toggles on its own).
       onclick: (e) => {
         const tile = e.currentTarget;
         if (!tile.classList.contains('collapsed')) return;
-        if (e.target.closest('.hicon,.grip,.hide,.chev')) return;
+        if (e.target.closest('.hicon,.grip,.arrow,.chev')) return;
         toggleCollapse(h, tile, false);
       },
     },
@@ -847,7 +847,11 @@ async function refresh() {
         el('span', { className: 'hname' + (h.name.length > 12 ? ' long' : ''), title: h.name, textContent: h.name }),
         el('span', { className: 'dot', id: 'dot-' + h.id, title: 'Checking…' }),
         el('span', { className: 'hctl' },
-          el('span', { className: 'grip owner-only', title: 'Drag to reorder', textContent: '⠿' }))),
+          el('span', { className: 'grip owner-only', title: 'Drag to reorder', textContent: '⠿' }),
+          // Up/down arrows do the same reordering as the drag grip, one step at a time -- for
+          // when drag-and-drop doesn't work (the Android app's WebView doesn't support it).
+          el('span', { className: 'arrow owner-only' + (shownHosts.indexOf(h) === 0 ? ' disabled' : ''), title: 'Move up', textContent: '▲', onclick: () => moveHost(h, -1) }),
+          el('span', { className: 'arrow owner-only' + (shownHosts.indexOf(h) === shownHosts.length - 1 ? ' disabled' : ''), title: 'Move down', textContent: '▼', onclick: () => moveHost(h, 1) }))),
       el('small', { textContent: `${h.username ? h.username + '@' : ''}${h.host}  (ssh ${h.sshPort}${h.os === 'android' ? ', Android' : h.os === 'windows' ? ', Windows' : ', vnc ' + h.vncPort})` }),
       ...(h.location ? [el('small', { textContent: '📍 ' + h.location })] : []),
       el('small', { className: 'devtype', id: 'ty-' + h.id }, ...devBadgeEls(h)),
@@ -955,6 +959,18 @@ async function loadStatus() {
       ts.className = 'tsline';
     }
   }
+}
+
+// Move a card one slot up (-1) or down (+1) via its ▲/▼ arrows -- the click-based alternative
+// to the drag grip below, for places (the Android app's WebView) where drag-and-drop doesn't work.
+async function moveHost(h, dir) {
+  const ids = shownHosts.map((x) => x.id);
+  const i = ids.indexOf(h.id), j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  hosts.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+  try { await api('/api/hosts/order', { method: 'POST', body: { ids } }); } catch (err) { alert('Could not save the order: ' + err.message); }
+  refresh();
 }
 
 // Drag a card by its ⠿ grip to reorder the hosts (mouse or touch); the new order is saved on the Pi.

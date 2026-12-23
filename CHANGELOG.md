@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.17
+- Added ▲/▼ move-up/move-down arrows next to each card's drag grip, so you can reorder cards one step at a time without dragging -- the Android app's WebView doesn't support drag-and-drop.
+
 ## v3.16
 - Moved the device card's hide (✕) control out of the title strip -- where it sat right next to the collapse arrow and drag handle, an easy miss-click -- down into the row of action buttons as "🙈 Hide", and added a one-step confirm before it actually hides the card. (Hiding was always reversible from "Hidden devices" below the device list; it just wasn't easy to notice.)
 

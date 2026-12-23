@@ -184,6 +184,9 @@ header nav{min-width:118px}
 .grip.active{touch-action:none}
 .grip:hover{color:var(--fg,#fff);background:#ffffff14}
 .tile.dragging{opacity:.55;outline:2px dashed var(--dim)}
+.arrow{cursor:pointer;user-select:none;color:var(--dim);font-size:11px;line-height:1;padding:4px 5px;border-radius:6px}
+.arrow:hover{color:var(--fg,#fff);background:#ffffff14}
+.arrow.disabled{opacity:.25;pointer-events:none}
 
 .chev{cursor:pointer;user-select:none;color:var(--dim);font-size:19px;width:22px;text-align:center;border-radius:6px;transition:color .1s,background .1s}
 .chev:hover{color:var(--fg);background:#ffffff14}
