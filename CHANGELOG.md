@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.21
+- The gateway now detects its own LAN address (skipping Tailscale/Docker/loopback interfaces) and the "Local network address" field in Settings pre-fills with it, so setting up the faster same-Wi-Fi connection is just opening Settings and tapping Save instead of hunting for the IP yourself.
+
 ## v3.20
 - Added "Never require a PIN for this card" to a host's Edit dialog -- turns off both the manual Lock button and theft-watch auto-lock for that card specifically, and immediately unlocks it if it was locked. Other cards and the main PIN lock are unaffected.
 - Relabeled Settings' "Lock Pi Hub after being idle" -> "Never" option to make clear it means staying unlocked once you've entered the PIN, since that was already there but easy to miss.

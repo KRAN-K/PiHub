@@ -299,7 +299,7 @@ function ask(title, fields, okLabel = 'Save', message = '', cancelLabel = 'Cance
 const prefs = { fontSize: 14, keepAwake: true, lockMins: 15, lanUrl: '', ...JSON.parse(localStorage.getItem('pihub.prefs') || '{}') };
 const savePrefs = () => localStorage.setItem('pihub.prefs', JSON.stringify(prefs));
 let pinSet = false;
-let displayName = '', tsKeySet = false, tsOauthSet = false, tsTag = 'tag:pihub', googleKeySet = false, gmailUser = '', gmailAppPasswordSet = false;
+let displayName = '', tsKeySet = false, tsOauthSet = false, tsTag = 'tag:pihub', googleKeySet = false, gmailUser = '', gmailAppPasswordSet = false, detectedLan = '';
 
 function greet() {
   const hr = new Date().getHours();
@@ -312,7 +312,7 @@ $('#openSettings').addEventListener('click', async () => {
     { name: 'displayName', label: 'Your name (shown in the greeting, on every device)', value: displayName },
     { name: 'fontSize', label: 'Terminal text size (this device)', type: 'number', value: prefs.fontSize },
     { name: 'keepAwake', label: 'Keep the screen on during terminal and desktop sessions (this device)', value: prefs.keepAwake ? 'yes' : 'no', options: [['yes', 'Yes'], ['no', 'No']] },
-    { name: 'lanUrl', label: 'Local network address (this device) -- e.g. http://192.168.1.50:8787, the Pi\'s address on your home Wi-Fi. When reachable, used instead of the internet/Tailscale address for a faster connection on the same network. Leave blank to always use the internet address.', value: prefs.lanUrl },
+    { name: 'lanUrl', label: (detectedLan ? `Local network address (this device) -- auto-filled with what this Pi thinks its own home Wi-Fi address is (${detectedLan}); check it's right, then just Save.` : 'Local network address (this device) -- e.g. http://192.168.1.50:8787, the Pi\'s address on your home Wi-Fi.') + ' When reachable, used instead of the internet/Tailscale address for a faster connection on the same network. Leave blank to always use the internet address.', value: prefs.lanUrl || detectedLan },
     { name: 'tsOauthId', label: tsOauthSet ? 'Tailscale OAuth client ID: SAVED (blank keeps it, CLEAR removes the OAuth setup)' : 'Tailscale OAuth client ID (best: makes a fresh single-use key for each new device, never expires)' },
     { name: 'tsOauthSecret', label: 'Tailscale OAuth client secret (starts with tskey-client-)', type: 'password' },
     { name: 'tsTag', label: 'Tag given to devices that join (must exist in your Tailscale access rules)', value: tsTag },
@@ -842,7 +842,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) appl
 let hosts = [], services = [];
 async function refresh() {
   const [hs, ss, st] = await Promise.all([api('/api/hosts'), api('/api/services'), api('/api/settings').catch(() => ({ displayName: '' }))]);
-  hosts = hs; services = ss; lockdownIds = st.lockdown || []; lastLockImage = st.lockImage || ''; lastBadgeImage = st.badgeImage || ''; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; googleKeySet = !!st.googleKeySet; gmailUser = st.gmailUser || ''; gmailAppPasswordSet = !!st.gmailAppPasswordSet; greet();
+  hosts = hs; services = ss; lockdownIds = st.lockdown || []; lastLockImage = st.lockImage || ''; lastBadgeImage = st.badgeImage || ''; pinSet = !!st.pinSet; if (pinSet && localStorage.getItem('pihub.locked') === '1' && !isLocked()) lockNow(); displayName = st.displayName || ''; tsKeySet = !!st.tsKeySet; tsOauthSet = !!st.tsOauthSet; tsTag = st.tsTag || 'tag:pihub'; googleKeySet = !!st.googleKeySet; gmailUser = st.gmailUser || ''; gmailAppPasswordSet = !!st.gmailAppPasswordSet; detectedLan = st.lanAddr || ''; greet();
   const hl = $('#hostList'); hl.replaceChildren();
   shownHosts = hosts.filter((h) => !h.hidden);
   for (const h of shownHosts) {

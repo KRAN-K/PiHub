@@ -983,7 +983,25 @@ app.post('/api/hosts/:id/unlock', auth, async (req, res) => {
   res.json({ ok: true, screen });
 });
 // ---------- settings + host status ----------
-const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, lockdown: cfg.lockdown || [], badgeImage: cfg.settings.badgeImage || '', tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub', googleKeySet: !!cfg.googleApiKey, gmailUser: cfg.gmailUser || '', gmailAppPasswordSet: !!cfg.gmailAppPassword });
+// Best guess at this Pi's own LAN address, so the "Local network address" setting (web/src/app.js)
+// can suggest it instead of making Doug go find it with `ip route get` every time. Skips virtual
+// interfaces (Docker bridges, Tailscale, loopback, veth pairs) and prefers a wired/Wi-Fi interface
+// name over anything else, since those are the ones actually facing the home network.
+function detectLanAddr() {
+  const skip = /^(lo|docker|br-|veth|tailscale|utun|tun|podman|virbr)/i;
+  const preferred = /^(eth|en|wlan|wl)/i;
+  const candidates = [];
+  for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
+    if (skip.test(name)) continue;
+    for (const a of addrs || []) {
+      if (a.family === 'IPv4' && !a.internal) candidates.push({ name, address: a.address });
+    }
+  }
+  candidates.sort((a, b) => (preferred.test(b.name) ? 1 : 0) - (preferred.test(a.name) ? 1 : 0));
+  const ip = candidates[0]?.address;
+  return ip ? `http://${ip}:${PORT}` : '';
+}
+const settingsOut = () => ({ ...cfg.settings, pinSet: !!cfg.pin, lockdown: cfg.lockdown || [], badgeImage: cfg.settings.badgeImage || '', tsKeySet: !!cfg.tsAuthKey, tsOauthSet: !!(cfg.tsOauth && cfg.tsOauth.id && cfg.tsOauth.secret), tsTag: cfg.tsOauth?.tag || 'tag:pihub', googleKeySet: !!cfg.googleApiKey, gmailUser: cfg.gmailUser || '', gmailAppPasswordSet: !!cfg.gmailAppPassword, lanAddr: detectLanAddr() });
 app.get('/api/settings', auth, requireOwner, (_req, res) => res.json(settingsOut()));
 app.post('/api/settings', auth, requireOwner, (req, res) => {
   const b = req.body || {};
