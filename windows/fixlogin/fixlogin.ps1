@@ -17,14 +17,27 @@ if (-not $admin) {
 
 $Hub = if ($env:PIHUB_URL) { $env:PIHUB_URL } else { 'https://white.tail675a30.ts.net' }
 $user = $env:USERNAME
+$Host.UI.RawUI.WindowTitle = "Pi Hub -- username: $user"
 
 Write-Host ""
-Write-Host "Windows sign-in username: $user" -ForegroundColor Cyan
+Write-Host "=========================================="  -ForegroundColor Cyan
+Write-Host " Windows sign-in username: $user" -ForegroundColor Cyan
+Write-Host "=========================================="  -ForegroundColor Cyan
+Write-Host ""
+
+# Keep a local note of just the username right away, so it's saved even if you say "n" below.
+$saveDir = if (Test-Path 'D:\') { 'D:\Claude' } else { Join-Path $env:USERPROFILE 'Claude' }
+if (-not (Test-Path $saveDir)) { New-Item -ItemType Directory -Path $saveDir -Force | Out-Null }
+$file = Join-Path $saveDir 'pihub-login.txt'
+"Windows username: $user`nChecked on: $(Get-Date)" | Set-Content -Path $file
+Write-Host "(Also saved just the username to $file, in case you need it again.)"
 Write-Host ""
 
 $ans = Read-Host "Set a fresh, known password right now so you have one for sure? (y/n)"
 if ($ans -notmatch '^[Yy]') {
-  Write-Host "No change made. The username above is still right if you'd rather try remembering the password, using Pi Hub's test-only option instead."
+  Write-Host ""
+  Write-Host "No change made. Username to use in Pi Hub: $user" -ForegroundColor Cyan
+  Write-Host "(Use that with Pi Hub's test-only option if you want to try remembering the password instead.)"
   Write-Host ""
   Read-Host "Press Enter to close"
   exit
@@ -43,12 +56,9 @@ if ($LASTEXITCODE -ne 0) {
   Read-Host "Press Enter to close"
   exit
 }
-Write-Host "Done. This account's sign-in password is now what you just typed." -ForegroundColor Green
+Write-Host "Done. Username: $user -- sign-in password is now what you just typed." -ForegroundColor Green
 
-# Keep a local copy too, in case Pi Hub can't be reached from here right now.
-$saveDir = if (Test-Path 'D:\') { 'D:\Claude' } else { Join-Path $env:USERPROFILE 'Claude' }
-if (-not (Test-Path $saveDir)) { New-Item -ItemType Directory -Path $saveDir -Force | Out-Null }
-$file = Join-Path $saveDir 'pihub-login.txt'
+# Update that local file with the full pair now that a password is set.
 "Windows username: $user`nWindows password: $newPass`nSet on: $(Get-Date)" | Set-Content -Path $file
 Write-Host "Also saved a local copy at $file."
 Write-Host ""
@@ -77,4 +87,5 @@ try {
 }
 
 Write-Host ""
+Write-Host "Username to use in Pi Hub: $user" -ForegroundColor Cyan
 Read-Host "Press Enter to close"
