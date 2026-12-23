@@ -35,6 +35,10 @@ jobs:
         run: |
           cd windows/fixlogin
           GOOS=windows GOARCH=amd64 go build -ldflags "-s -w" -o ../../PiHub-FixLogin.exe .
+      - name: Build PiScreen
+        run: |
+          cd windows/piscreen
+          GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H windowsgui" -o ../../PiScreen.exe .
       - name: Package Chrome extension
         run: (cd extension && zip -qr ../PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip .)
       - run: gradle assembleDebug
@@ -58,7 +62,7 @@ jobs:
           FILE=PiHub-$TAG.apk
           FIXFILE=PiHub-FixSSH-$TAG.apk
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$FILE" "$FIXFILE" install/Install-PiHub.desktop PiHub-Setup.exe PiHub-FixLogin.exe PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip --clobber
+            gh release upload "$TAG" "$FILE" "$FIXFILE" install/Install-PiHub.desktop PiHub-Setup.exe PiHub-FixLogin.exe PiScreen.exe PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip --clobber
           else
-            gh release create "$TAG" "$FILE" "$FIXFILE" install/Install-PiHub.desktop PiHub-Setup.exe PiHub-FixLogin.exe PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip --title "Pi Hub $TAG" --notes "Pi Hub $TAG. Built from commit ${{ github.sha }}. See CHANGELOG.md."
+            gh release create "$TAG" "$FILE" "$FIXFILE" install/Install-PiHub.desktop PiHub-Setup.exe PiHub-FixLogin.exe PiScreen.exe PiHub-Chrome-Extension-v${{ steps.ver.outputs.v }}.zip --title "Pi Hub $TAG" --notes "Pi Hub $TAG. Built from commit ${{ github.sha }}. See CHANGELOG.md."
           fi

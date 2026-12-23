@@ -454,6 +454,7 @@ app.get('/install/PiHub.apk', (_req, res) => res.redirect(`https://github.com/KR
 app.get('/install/PiHub-FixSSH.apk', (_req, res) => res.redirect(`https://github.com/KRAN-K/PiHub/releases/download/v${VERSION}/PiHub-FixSSH-v${VERSION}.apk`));
 app.get('/install/PiHub-Setup.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiHub-Setup.exe'));
 app.get('/install/PiHub-FixLogin.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiHub-FixLogin.exe'));
+app.get('/install/PiScreen.exe', (_req, res) => res.redirect('https://github.com/KRAN-K/PiHub/releases/latest/download/PiScreen.exe'));
 
 // ---------- installer downloads (public scripts, no secrets) ----------
 const INSTALL_FILES = ['Install-PiHub.desktop', 'pihub-pi.sh', 'pihub-android.sh', 'pihub-fix-ssh-widget.sh', 'pihub-fixlogin.sh', 'pihub-android-kit.ps1', 'pihub-android-keyfix.ps1', 'Install-Android-Pi.cmd', 'Fix-Android-Key.cmd'];

@@ -385,7 +385,8 @@ $('#addDevice').addEventListener('click', () => { const p = ask('Add a new devic
     dl('PiHub-Setup.exe', '⬇ Windows PC: PiHub-Setup.exe'),
     dl('PiHub.apk', '⬇ Android phone/tablet: Pi Hub app (APK)'),
     dl('PiHub-FixSSH.apk', '⬇ Android box: Fix SSH app (one tap, needs root)'),
-    dl('pihub-fix-ssh-widget.sh', '⬇ Android box: Fix SSH home-screen shortcut script')), $('#dlgForm .btns'));
+    dl('pihub-fix-ssh-widget.sh', '⬇ Android box: Fix SSH home-screen shortcut script'),
+    dl('PiScreen.exe', '⬇ Windows PC: PiScreen.exe (view/control a Pi over Wi-Fi or Ethernet)')), $('#dlgForm .btns'));
   $('#dlgForm').insertBefore(copyBox(FIX_SSH_WIDGET_SCRIPT, '📋 Copy the shortcut script instead'), $('#dlgForm .btns'));
   addDeviceSetup();
   addAutoJoin();
