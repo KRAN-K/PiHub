@@ -894,6 +894,42 @@ app.post('/api/hosts/:id/power', auth, async (req, res) => {
     res.json({ ok: true });
   } catch (e) { res.status(502).json({ error: friendlySshErr(e, host) }); }
 });
+// Changes the sign-in password *on the device itself*, over the connection Pi Hub already
+// has, then updates the saved secret here to match -- so Pi Hub keeps working afterward.
+// This needs a working saved credential already (password or key); it's for rotating a
+// password you still have, not for a card that's already locked out (see the per-platform
+// recovery tools linked from the card for that).
+app.post('/api/hosts/:id/resetpw', auth, requireOwner, async (req, res) => {
+  const host = cfg.hosts.find((h) => h.id === req.params.id);
+  if (!host) return res.status(404).json({ error: 'Unknown host' });
+  if (host.os === 'android') return res.status(400).json({ error: 'Android boxes sign in with a key, not a password -- there is nothing here to reset.' });
+  const newPassword = String(req.body?.newPassword || '');
+  if (newPassword.length < 4) return res.status(400).json({ error: 'Choose a password at least 4 characters long.' });
+  if (host.authType === 'prompt' || !host.secret) return res.status(400).json({ error: 'Pi Hub has no saved password or key for this card, so it cannot sign in to change anything. Save one with the 🔑 Password button first (or test one that still works).' });
+  try {
+    let out;
+    if (host.os === 'windows') {
+      const esc = newPassword.replace(/'/g, "''");
+      out = await runOnHost(host, `net user $env:USERNAME '${esc}'; echo "pihub-resetpw-sent:$LASTEXITCODE"`, 15000, '');
+    } else {
+      const user = String(host.username || '');
+      if (!user) return res.status(400).json({ error: 'No username is saved for this card -- add one first (✏️ Edit).' });
+      let pw; try { pw = host.authType === 'password' ? decrypt(host.secret) : ''; } catch { return res.status(500).json({ error: 'Could not decrypt saved credentials' }); }
+      const sq = (s) => "'" + s.replace(/'/g, "'\\''") + "'";
+      const script = `read -r PW
+sd(){ if [ -n "$PW" ]; then printf '%s\\n' "$PW" | sudo -S -p '' "$@"; else sudo -n "$@"; fi; }
+printf '%s:%s\\n' ${sq(user)} ${sq(newPassword)} | sd chpasswd
+echo "pihub-resetpw-sent:$?"`;
+      out = await runOnHost(host, script, 15000, pw + '\n');
+    }
+    const m = /pihub-resetpw-sent:(\d+)/.exec(out);
+    if (!m) return res.status(502).json({ error: 'The device did not confirm the command.' });
+    if (m[1] !== '0') return res.status(502).json({ error: 'The device rejected the change (wrong sudo password, or no permission to change it).' });
+    if (host.authType === 'password') { host.secret = encrypt(newPassword); saveConfig(cfg); }
+    audit(req, 'password_reset', host.name);
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ error: friendlySshErr(e, host) }); }
+});
 app.post('/api/hosts/:id/unlock', auth, async (req, res) => {
   const host = cfg.hosts.find((h) => h.id === req.params.id);
   if (!host) return res.status(404).json({ error: 'Unknown host' });

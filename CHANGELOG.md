@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v2.99
+- New: 🔁 Reset login button on each card (Pi OS and Windows; not shown for Android, which signs in with a key, or for a card with no saved password/key yet). Changes the sign-in password on the device itself, over the connection Pi Hub already has, then updates the saved password here to match. This is for rotating a password that still works -- a card that's actually locked out needs the device-side recovery step first (see Edit).
+
 ## v2.98
 - The 🔑 Password dialog (test/save a password) no longer closes and flashes back to the home screen while it checks the login. The result (worked / didn't work, in green or red) now shows right in the same dialog, with a Done button, instead of popping a second dialog afterward.
 

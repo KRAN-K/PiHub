@@ -859,6 +859,7 @@ async function refresh() {
         el('button', { textContent: '⟳ Restart', title: 'Restart this device', onclick: () => powerHost(h, 'restart') }),
         el('button', { textContent: '⏻ Shut down', title: 'Shut this device down (needs physical power, or a smart plug, to turn it back on)', onclick: () => powerHost(h, 'shutdown') }),
         ...(h.authType === 'key' ? [] : [el('button', { className: 'owner-only', textContent: '🔑 Password', title: 'Set or change the password for this card only', onclick: () => setPassword(h) })]),
+        ...(h.os !== 'android' && h.hasSecret ? [el('button', { className: 'owner-only', textContent: '🔁 Reset login', title: 'Change the sign-in password on the device itself (over the connection Pi Hub already has), then save the new one here too', onclick: () => resetLogin(h) })] : []),
         el('button', { textContent: h.locked ? '🔓 Unlock' : '🔒 Lock', title: h.locked ? 'Unlock this card with your PIN code' : 'Lock this card with your PIN code', onclick: () => (h.locked ? unlockCard(h) : lockCard(h)) }),
         ...(h.os === 'android' ? [el('button', { className: 'applock', title: h.badgeOn ? 'Stop showing the cover picture' : 'Show a picture over the top-right corner while you work', onclick: () => toggleBadge(h) }, ...badgeKids(h))] : []),
         ...(h.os === 'android' ? [el('button', { id: 'apl-' + h.id, className: 'applock ' + appLockClass(h), title: appLockTitle(h), onclick: () => protectApp(h) }, ...appLockKids(h))] : []),
@@ -1048,6 +1049,42 @@ function setPassword(h) {
         done(t.ok, t.ok ? 'Saved, and the login worked.' : 'Saved, but the login did not work: ' + t.reason + ' The password is still saved; tap 🔑 Password again to change it.');
       }
     } catch (e) { done(false, e.message); }
+    ok.type = 'button'; ok.textContent = 'Done'; ok.disabled = false; ok.onclick = () => dlg.close();
+    cancel.remove();
+    refresh();
+  };
+  dlg.showModal();
+}
+
+// Rotate the sign-in password on the device itself, using the connection Pi Hub already has
+// (needs a saved password or key that still works -- for a card that's actually locked out,
+// use the recovery tool linked from the Edit dialog instead). Same stay-open, inline-result
+// dialog style as setPassword, for the same reason: no flash back to the home screen.
+function resetLogin(h) {
+  const dlg = $('#dlg'), form = $('#dlgForm');
+  dlg.oncancel = null;
+  const pInput = el('input', { type: 'password', autocomplete: 'new-password' });
+  pInput.setAttribute('data-lpignore', 'true'); pInput.setAttribute('data-1p-ignore', 'true');
+  const status = el('p', { style: 'margin:0;min-height:1.4em;font-weight:600' });
+  const cancel = el('button', { type: 'button', textContent: 'Cancel', onclick: () => dlg.close() });
+  const ok = el('button', { className: 'primary', type: 'submit', textContent: 'Set it' });
+  form.replaceChildren(
+    el('h2', { textContent: `Reset login for ${h.name}` }),
+    el('p', { textContent: `This changes the sign-in password on ${h.name} itself, then updates what's saved here to match. It needs the password or key saved for this card to still work right now.`, style: 'white-space:pre-line;margin:0;line-height:1.5' }),
+    el('label', { textContent: 'New password' }, revealable(pInput)),
+    status,
+    el('div', { className: 'btns' }, ok, cancel),
+  );
+  setTimeout(() => pInput.focus(), 50);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    for (const i of [pInput, ok, cancel]) i.disabled = true;
+    status.style.color = 'var(--dim)'; status.textContent = 'Changing it on the device…';
+    try {
+      if (pInput.value.length < 4) throw new Error('Choose a password at least 4 characters long.');
+      await api(`/api/hosts/${h.id}/resetpw`, { method: 'POST', body: { newPassword: pInput.value } });
+      status.style.color = 'var(--ok)'; status.textContent = `✓ Done. ${h.name}'s password is changed, and saved here too.`;
+    } catch (err) { status.style.color = '#ff6b81'; status.textContent = '✗ ' + err.message; }
     ok.type = 'button'; ok.textContent = 'Done'; ok.disabled = false; ok.onclick = () => dlg.close();
     cancel.remove();
     refresh();
