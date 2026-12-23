@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.06
+- PiScreen now checks for updates automatically on launch (quietly, no download), and shows a status message inviting you to click "Check for update" if a newer build is published. Clicking the button still does the actual download/install/restart as before. v1.5.
+
 ## v3.05
 - New: retrieve a card's already-saved password instead of only resetting it. Added `GET /api/hosts/:id/reveal` (owner-only, password-auth cards only) and a 👁 View password button on each card in the web app. PiScreen's Reset-password dialog gained a matching "View saved password" button that looks it up from Pi Hub using the Pi Hub password already typed there.
 

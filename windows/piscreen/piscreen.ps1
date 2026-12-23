@@ -4,7 +4,7 @@
 # and auto-configures the direct-Ethernet link's IP address. Updates itself from the
 # latest PiScreen.exe published in the Pi Hub GitHub releases.
 $ErrorActionPreference = 'Continue'
-$PiScreenVersion = '1.4'
+$PiScreenVersion = '1.5'
 
 # ---------- self-elevate ----------
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -320,14 +320,18 @@ $btnForget.Add_Click({
   $ini.Clear(); if (Test-Path $Ini) { Remove-Item $Ini }
   Set-Status 'Forgotten. The next button you use will ask again.' $cOk
 })
-$btnUpdate.Add_Click({
-  Set-Status 'Checking GitHub for a newer PiScreen...'
+function Invoke-UpdateCheck($Silent) {
+  if (-not $Silent) { Set-Status 'Checking GitHub for a newer PiScreen...' }
   try {
-    $rel = Invoke-RestMethod 'https://api.github.com/repos/KRAN-K/PiHub/releases/latest' -Headers @{ 'User-Agent' = 'piscreen' }
+    $rel = Invoke-RestMethod 'https://api.github.com/repos/KRAN-K/PiHub/releases/latest' -Headers @{ 'User-Agent' = 'piscreen' } -TimeoutSec 15
     $asset = $rel.assets | Where-Object { $_.name -eq 'PiScreen.exe' } | Select-Object -First 1
-    if (-not $asset) { throw 'No PiScreen.exe in the latest release.' }
+    if (-not $asset) { if (-not $Silent) { Set-Status 'No PiScreen.exe in the latest release.' $cErr }; return }
     if ((Test-Path $InstalledExe) -and $asset.size -eq (Get-Item $InstalledExe).Length) {
-      Set-Status "You're already on the latest published build ($($rel.tag_name))." $cOk
+      if (-not $Silent) { Set-Status "You're already on the latest published build ($($rel.tag_name))." $cOk }
+      return
+    }
+    if ($Silent) {
+      Set-Status "An update is available ($($rel.tag_name)) -- click Check for update to install it." $cWarn
       return
     }
     $newExe = Join-Path $InstallDir 'PiScreen.new.exe'
@@ -338,8 +342,12 @@ $btnUpdate.Add_Click({
     $swap = "Start-Sleep -Seconds 1; Move-Item -Force '$newExe' '$InstalledExe'; Start-Process '$InstalledExe'"
     Start-Process powershell -ArgumentList @('-NoProfile', '-WindowStyle', 'Hidden', '-Command', $swap)
     $form.Close()
-  } catch { Set-Status "Could not update: $($_.Exception.Message)" $cErr }
-})
+  } catch {
+    if (-not $Silent) { Set-Status "Could not update: $($_.Exception.Message)" $cErr }
+  }
+}
+$btnUpdate.Add_Click({ Invoke-UpdateCheck $false })
+$form.Add_Shown({ Invoke-UpdateCheck $true })
 
 function Show-ResetPassword {
   $dlg = New-Object Windows.Forms.Form
