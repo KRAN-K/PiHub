@@ -4,7 +4,7 @@
 # and auto-configures the direct-Ethernet link's IP address. Updates itself from the
 # latest PiScreen.exe published in the Pi Hub GitHub releases.
 $ErrorActionPreference = 'Continue'
-$PiScreenVersion = '1.5'
+$PiScreenVersion = '1.6'
 
 # ---------- self-elevate ----------
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -290,8 +290,89 @@ function Connect-Vnc($addr) {
   Start-Process $v "$addr`::5900"
 }
 
+function Show-HostPicker($OsFilter, $Title, $IniKey) {
+  $dlg = New-Object Windows.Forms.Form
+  $dlg.Text = $Title
+  $dlg.Size = New-Object Drawing.Size(380, 440)
+  $dlg.FormBorderStyle = 'FixedDialog'; $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false
+  $dlg.StartPosition = 'CenterParent'
+  $dlg.BackColor = $cBg; $dlg.ForeColor = $cText; $dlg.Font = $font
+  $dlg.Add_Shown({ Enable-DarkTitleBar $dlg })
+
+  $lblPw = New-Object Windows.Forms.Label
+  $lblPw.Text = 'Pi Hub password (to load your devices):'
+  $lblPw.Location = New-Object Drawing.Point(15, 15); $lblPw.Size = New-Object Drawing.Size(320, 20)
+  $dlg.Controls.Add($lblPw)
+  $pw = New-Object Windows.Forms.TextBox
+  $pw.Location = New-Object Drawing.Point(15, 37); $pw.Size = New-Object Drawing.Size(250, 24)
+  $pw.PasswordChar = '*'
+  $dlg.Controls.Add($pw)
+  $showPw = New-Object Windows.Forms.Button
+  $showPw.Text = 'Show'; $showPw.Location = New-Object Drawing.Point(270, 36); $showPw.Size = New-Object Drawing.Size(65, 25)
+  Style-Button $showPw
+  $showPw.Add_Click({ $pw.PasswordChar = if ($pw.PasswordChar -eq '*') { [char]0 } else { '*' } })
+  $dlg.Controls.Add($showPw)
+
+  $btnLoad = New-Object Windows.Forms.Button
+  $btnLoad.Text = 'Load my devices from Pi Hub'
+  $btnLoad.Location = New-Object Drawing.Point(15, 70); $btnLoad.Size = New-Object Drawing.Size(320, 28)
+  Style-Button $btnLoad
+  $dlg.Controls.Add($btnLoad)
+
+  $list = New-Object Windows.Forms.ListBox
+  $list.Location = New-Object Drawing.Point(15, 105); $list.Size = New-Object Drawing.Size(320, 200)
+  $list.BackColor = $cPanel; $list.ForeColor = $cText; $list.BorderStyle = 'FixedSingle'
+  $dlg.Controls.Add($list)
+
+  $lblManual = New-Object Windows.Forms.Label
+  $lblManual.Text = 'Address to connect to (pick above, or type one):'
+  $lblManual.Location = New-Object Drawing.Point(15, 312); $lblManual.Size = New-Object Drawing.Size(320, 20)
+  $dlg.Controls.Add($lblManual)
+  $manual = New-Object Windows.Forms.TextBox
+  $manual.Location = New-Object Drawing.Point(15, 334); $manual.Size = New-Object Drawing.Size(320, 24)
+  if ($ini[$IniKey]) { $manual.Text = $ini[$IniKey] }
+  $dlg.Controls.Add($manual)
+
+  $btnOk = New-Object Windows.Forms.Button
+  $btnOk.Text = 'Connect'; $btnOk.Location = New-Object Drawing.Point(140, 375); $btnOk.Size = New-Object Drawing.Size(95, 30)
+  Style-Button $btnOk
+  $dlg.Controls.Add($btnOk)
+  $btnCancel = New-Object Windows.Forms.Button
+  $btnCancel.Text = 'Cancel'; $btnCancel.Location = New-Object Drawing.Point(240, 375); $btnCancel.Size = New-Object Drawing.Size(95, 30)
+  Style-Button $btnCancel
+  $btnCancel.Add_Click({ $dlg.Close() })
+  $dlg.Controls.Add($btnCancel)
+
+  $picked = @{ Hosts = @() }
+  $btnLoad.Add_Click({
+    $list.Items.Clear()
+    try {
+      if (-not $pw.Text) { throw 'Type your Pi Hub password first.' }
+      $login = Invoke-RestMethod "$Hub/api/login" -Method Post -ContentType 'application/json' -Body (@{ password = $pw.Text } | ConvertTo-Json) -TimeoutSec 20
+      $headers = @{ Authorization = "Bearer $($login.token)" }
+      $all = Invoke-RestMethod "$Hub/api/hosts" -Headers $headers -TimeoutSec 20
+      $picked.Hosts = @($all | Where-Object { -not $OsFilter -or $_.os -eq $OsFilter })
+      if (-not $picked.Hosts) { [Windows.Forms.MessageBox]::Show('No matching devices are in Pi Hub yet.', 'PiScreen') | Out-Null; return }
+      foreach ($hh in $picked.Hosts) { $list.Items.Add("$($hh.name)  --  $($hh.host)") | Out-Null }
+    } catch {
+      [Windows.Forms.MessageBox]::Show("Could not load devices: $($_.Exception.Message)", 'PiScreen') | Out-Null
+    }
+  })
+  $list.Add_SelectedIndexChanged({
+    if ($list.SelectedIndex -ge 0 -and $list.SelectedIndex -lt $picked.Hosts.Count) { $manual.Text = $picked.Hosts[$list.SelectedIndex].host }
+  })
+
+  $result = @{ Addr = $null }
+  $btnOk.Add_Click({
+    if ($manual.Text) { $result.Addr = $manual.Text; $ini[$IniKey] = $manual.Text; Save-Ini }
+    $dlg.Close()
+  })
+  $dlg.ShowDialog($form) | Out-Null
+  return $result.Addr
+}
+
 $btnWifi.Add_Click({
-  $addr = Prompt-Val 'PI_WIFI_ADDR' "Pi's address on your home Wi-Fi (IP or name, e.g. security-admin.local):"
+  $addr = Show-HostPicker 'pi' "Choose the Pi (Wi-Fi)" 'PI_WIFI_ADDR'
   if ($addr) { Connect-Vnc $addr }
 })
 $btnEth.Add_Click({
@@ -302,7 +383,7 @@ $btnEth.Add_Click({
   }
 })
 $btnScrcpy.Add_Click({
-  $addr = Prompt-Val 'ANDROID_ADDR' "Android device's address on your home Wi-Fi:"
+  $addr = Show-HostPicker 'android' "Choose the Android device" 'ANDROID_ADDR'
   if (-not $addr) { return }
   $dir = Get-Scrcpy
   if ($dir) {

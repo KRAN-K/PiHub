@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.07
+- PiScreen's Wi-Fi and Android (scrcpy) buttons now open a picker: type your Pi Hub password, click "Load my devices from Pi Hub," and pick from the matching cards (Pi OS cards for Wi-Fi, Android cards for scrcpy) instead of typing an address from memory -- or still type one by hand if you'd rather. v1.6.
+
 ## v3.06
 - PiScreen now checks for updates automatically on launch (quietly, no download), and shows a status message inviting you to click "Check for update" if a newer build is published. Clicking the button still does the actual download/install/restart as before. v1.5.
 
