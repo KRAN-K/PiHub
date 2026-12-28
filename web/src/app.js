@@ -1714,6 +1714,19 @@ async function openTerminal(h) {
   // xterm's hidden input isn't reliable everywhere (that's what was failing before); preventing
   // the key's default handling stops the browser from also pasting natively and doubling it up.
   const copySelection = () => { const t = term.getSelection(); if (t) navigator.clipboard.writeText(t); };
+  // Dragging to select text in here doesn't work reliably on every device -- touchscreens
+  // especially, since xterm.js only really understands a mouse drag, not a finger -- so the
+  // Copy button below falls back to grabbing everything on screen when nothing is selected,
+  // rather than silently doing nothing. (Ctrl+C above still only copies an existing selection,
+  // so it can still send an actual interrupt when nothing is selected, same as any Linux terminal.)
+  const copyAnything = async () => {
+    if (!term.hasSelection()) term.selectAll();
+    const t = term.getSelection();
+    term.clearSelection();
+    if (!t) return false;
+    await navigator.clipboard.writeText(t);
+    return true;
+  };
   const pasteClipboard = async () => { try { const t = await navigator.clipboard.readText(); if (t) send(t); } catch {} };
   term.attachCustomKeyEventHandler((e) => {
     if (e.type !== 'keydown' || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return true;
@@ -1729,11 +1742,18 @@ async function openTerminal(h) {
   const ctrlBtn = el('button', { textContent: 'Ctrl', onclick: () => { ctrl = !ctrl; ctrlBtn.classList.toggle('on', ctrl); term.focus(); } });
   const key = (label, seq) => el('button', { textContent: label, onclick: () => { send(seq); term.focus(); } });
   const act = (label, fn, title) => el('button', { textContent: label, title, onclick: async () => { try { await fn(); } catch {} term.focus(); } });
+  const copyBtn = el('button', { textContent: 'Copy', title: 'Copy the selected text -- or, if nothing is selected, everything on screen' });
+  copyBtn.onclick = async () => {
+    try { const ok = await copyAnything(); copyBtn.textContent = ok ? '✅ Copied' : 'Nothing to copy'; }
+    catch { copyBtn.textContent = '⚠️ Copy failed'; }
+    setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+    term.focus();
+  };
   keys.append(
     ...(window.PiHubNative ? [el('button', { textContent: '⌨ Keyboard', title: 'Show the on-screen keyboard', onclick: () => { term.focus(); popKeyboard(); } })] : []),
     key('Esc', '\x1b'), key('Tab', '\t'), key('Enter', '\r'), ctrlBtn, key('↑', '\x1b[A'), key('↓', '\x1b[B'), key('←', '\x1b[D'), key('→', '\x1b[C'), key('|', '|'), key('~', '~'), key('-', '-'), key('/', '/'),
     act('Paste', pasteClipboard, 'Paste from clipboard'),
-    act('Copy', copySelection, 'Copy the selected text'),
+    copyBtn,
     act('A−', () => setFontSize(term.options.fontSize - 1), 'Smaller text'),
     act('A+', () => setFontSize(term.options.fontSize + 1), 'Bigger text'));
   term.onData((d) => {

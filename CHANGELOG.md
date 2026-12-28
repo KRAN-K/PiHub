@@ -1,6 +1,9 @@
 # Changelog
 Every change gets a version named v1.0, v1.2, v1.3 and so on. Bump with `node scripts/bump.mjs v1.2`; the version is shown in the web app header, the extension popup and the Android app, and is in the APK file name.
 
+## v3.22
+- The Terminal's Copy/Paste/Esc/Ctrl key bar now shows on every device, not just touchscreens -- dragging to highlight text in the terminal is unreliable on touch (xterm.js only really understands a mouse drag) and sometimes on a trackpad too, so the on-screen Copy button is the one dependable way to get text out. Copy now also falls back to grabbing everything currently on screen when nothing is selected, instead of silently doing nothing, and flashes "Copied" / "Nothing to copy" / "Copy failed" so it's obvious whether it worked.
+
 ## v3.21
 - The gateway now detects its own LAN address (skipping Tailscale/Docker/loopback interfaces) and the "Local network address" field in Settings pre-fills with it, so setting up the faster same-Wi-Fi connection is just opening Settings and tapping Save instead of hunting for the IP yourself.
 
